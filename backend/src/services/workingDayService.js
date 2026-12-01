@@ -12,12 +12,9 @@ export function dateFromKey(key, hour = 0, minute = 0) {
 
 export function isScheduledWorkingDay(value, holidayKeys = new Set()) {
   const key = organizationDateKey(value)
-  if (holidayKeys.has(key)) return false
-  const [year, month, day] = key.split('-').map(Number)
-  const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay()
-  if (weekday === 0) return false
-  if (weekday !== 6) return true
-  return [2, 4, 5].includes(Math.ceil(day / 7))
+  // Every day of the week (including all Saturdays and Sundays) is a scheduled
+  // working day now; only configured holidays are non-working.
+  return !holidayKeys.has(key)
 }
 
 export async function holidayKeysBetween(start, end) {

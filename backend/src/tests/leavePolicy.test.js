@@ -24,9 +24,10 @@ test('configured holidays remain excluded, including Saturdays', () => {
   assert.equal(countWorkingDays('2026-09-12', '2026-09-12', new Set(['2026-09-12'])), 0);
 });
 
-test('attendance scheduler follows the same Saturday and holiday calendar', () => {
-  assert.equal(isScheduledWorkingDay(new Date('2026-09-05T06:30:00.000Z')), false);
+test('attendance scheduler treats every day as working except configured holidays', () => {
+  assert.equal(isScheduledWorkingDay(new Date('2026-09-05T06:30:00.000Z')), true);
   assert.equal(isScheduledWorkingDay(new Date('2026-09-12T06:30:00.000Z')), true);
+  assert.equal(isScheduledWorkingDay(new Date('2026-09-13T06:30:00.000Z')), true);
   assert.equal(isScheduledWorkingDay(new Date('2026-10-31T06:30:00.000Z')), true);
   assert.equal(isScheduledWorkingDay(new Date('2026-09-12T06:30:00.000Z'), new Set(['2026-09-12'])), false);
 });
@@ -46,7 +47,7 @@ test('a week crossing September is split at the month boundary', () => {
   ]);
 });
 
-test('September weekly targets follow the Saturday policy', () => {
+test('weekly targets count every calendar day (weekends are working days)', () => {
   const targetFor = (start, end) => {
     let minutes = 0;
     for (let day = new Date(start); day < new Date(end); day = new Date(day.getTime() + 86_400_000)) {
@@ -54,7 +55,7 @@ test('September weekly targets follow the Saturday policy', () => {
     }
     return minutes;
   };
-  assert.equal(hoursAndMinutes(targetFor('2026-08-31T18:30:00.000Z', '2026-09-06T18:30:00.000Z')), '34h 00m');
-  assert.equal(hoursAndMinutes(targetFor('2026-09-06T18:30:00.000Z', '2026-09-13T18:30:00.000Z')), '51h 00m');
-  assert.equal(hoursAndMinutes(targetFor('2026-09-13T18:30:00.000Z', '2026-09-20T18:30:00.000Z')), '42h 30m');
+  assert.equal(hoursAndMinutes(targetFor('2026-08-31T18:30:00.000Z', '2026-09-06T18:30:00.000Z')), '51h 00m');
+  assert.equal(hoursAndMinutes(targetFor('2026-09-06T18:30:00.000Z', '2026-09-13T18:30:00.000Z')), '59h 30m');
+  assert.equal(hoursAndMinutes(targetFor('2026-09-13T18:30:00.000Z', '2026-09-20T18:30:00.000Z')), '59h 30m');
 });

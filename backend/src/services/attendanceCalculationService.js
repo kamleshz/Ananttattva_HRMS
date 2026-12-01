@@ -159,8 +159,9 @@ export async function getDailyAttendancePlan(employee, date, opts = {}) {
   const policy = opts.policy || await getAttendancePolicy()
 
   const dateKey = organizationDateKey(date)
-  const dayOfWeek = new Date(new Date(date).getTime() + ORGANIZATION_TIMEZONE_OFFSET_MINUTES * 60_000).getUTCDay()
-  const isWeeklyOff = dayOfWeek === 0 || (dayOfWeek === 6 && ![2, 4, 5].includes(Math.ceil(Number(dateKey.slice(8, 10)) / 7)))
+  // All weekdays are working days now (every Saturday and Sunday included), so
+  // there is no weekly off; only holidays make a day non-working.
+  const isWeeklyOff = false
 
   let holidaysSetForYear = opts.holidaysSetForYear
   if (!holidaysSetForYear) {

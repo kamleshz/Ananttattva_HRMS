@@ -16,8 +16,7 @@ export function buildAttendanceRoster({employees,records,start,end}){
       if(joinedAt&&cursor<joinedAt)continue
       const key=`${employeeId(employee)}:${cursor.getTime()}`,record=byEmployeeAndDate.get(key)
       if(record){rows.push(record);includedRecordIds.add(String(record._id));continue}
-      const organizationDay=new Date(cursor.getTime()+330*60*1000).getUTCDay()
-      rows.push({_id:`roster-${employeeId(employee)}-${cursor.toISOString().slice(0,10)}`,employee,date:new Date(cursor),shift:employee.shift,status:[0,6].includes(organizationDay)?'weekend':'absent',attendanceMode:null,checkIn:null,checkOut:null,workingMinutes:0,lateMinutes:0,isRosterPlaceholder:true})
+      rows.push({_id:`roster-${employeeId(employee)}-${cursor.toISOString().slice(0,10)}`,employee,date:new Date(cursor),shift:employee.shift,status:'absent',attendanceMode:null,checkIn:null,checkOut:null,workingMinutes:0,lateMinutes:0,isRosterPlaceholder:true})
     }
   }
   for(const recordDocument of records){

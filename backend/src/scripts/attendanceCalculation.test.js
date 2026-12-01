@@ -245,8 +245,8 @@ await runAsyncTest('TC-5: two half-days same week not combined into full-day', a
     `august totalLeaveDaysConsumed expected 1.0 got ${augustSummary.totalLeaveDaysConsumed}`)
 })
 
-console.log('\n== TC-6: Holiday + Sunday contribute 0 expected minutes ==')
-await runAsyncTest('TC-6: holiday and weekly off zero minutes', async () => {
+console.log('\n== TC-6: Holiday contributes 0 expected minutes; Sunday is a full working day ==')
+await runAsyncTest('TC-6: holiday zero minutes and Sunday full working day', async () => {
   const joining = startOfLocalDay(new Date(2025, 7, 25))
   const emp = await createFakeEmployee({ joiningDate: joining })
   const tueDate = atOrganizationTime(new Date(Date.UTC(2025, 8, 2)), 0, 0)
@@ -267,9 +267,9 @@ await runAsyncTest('TC-6: holiday and weekly off zero minutes', async () => {
     `Tue expectedWorkingMinutes expected 0 got ${tuePlan.expectedWorkingMinutes}`)
 
   const sunPlan = await getDailyAttendancePlan(emp, sundayDate)
-  assert.equal(sunPlan.isWeeklyOff, true, `Sun isWeeklyOff expected true got ${sunPlan.isWeeklyOff}`)
-  assert.equal(sunPlan.expectedWorkingMinutes, 0,
-    `Sun expectedWorkingMinutes expected 0 got ${sunPlan.expectedWorkingMinutes}`)
+  assert.equal(sunPlan.isWeeklyOff, false, `Sun isWeeklyOff expected false got ${sunPlan.isWeeklyOff}`)
+  assert.equal(sunPlan.expectedWorkingMinutes, 510,
+    `Sun expectedWorkingMinutes expected 510 got ${sunPlan.expectedWorkingMinutes}`)
 })
 
 console.log('\n== TC-7: Missing checkout pending → 0 approved minutes + pending count >= 1 ==')

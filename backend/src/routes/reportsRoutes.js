@@ -157,7 +157,8 @@ async function attendanceMis(query){
   for(const record of records){const key=String(record.employee);const list=byEmployee.get(key)||[];list.push(record);byEmployee.set(key,list)}
 
   // Precompute scheduled working date-keys in range (across all employees same calendar).
-  // Uses isScheduledWorkingDay logic built-in: Sun off, 1st/3rd Sat off, 2nd/4th/5th Sat on, Mon-Fri on, not in holidayKeys (public hols off).
+  // Uses isScheduledWorkingDay: every day of the week (all Saturdays and Sundays) is
+  // a working day except configured holidays.
   const scheduledWorkingDateKeys = []
   for (let day = new Date(range.start); day < range.end; day = new Date(day.getTime() + DAY_MS)) {
     if (isScheduledWorkingDay(day, holidayKeys)) scheduledWorkingDateKeys.push(organizationDateKey(day))

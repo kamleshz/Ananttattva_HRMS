@@ -183,12 +183,8 @@ function getWeeksInMonth(year, month1Based) {
   return weeks;
 }
 function isWorkingDay(date, policy) {
-  const day = date.getDay();
-  if (day === 0) return false;
-  if (day === 6) {
-    const saturdayOccurrence = Math.ceil(date.getDate() / 7);
-    return [2, 4, 5].includes(saturdayOccurrence);
-  }
+  // Every day of the week is a working day now (all Saturdays and Sundays
+  // included); the backend only excludes configured holidays.
   return true;
 }
 function renderDeadlineBadge(deadline) {
@@ -754,24 +750,38 @@ export function AttendancePage({ user }) {
         const msg = `Requested checkout (${fmt(outTs)}) must be AFTER check-in (${fmt(inTs)}). Verify HH:MM (24h).`;
         setError(msg); setFillPunchBusy(false); alert(`❌ ${msg}`); return;
       }
-      const body = {
-        requestedCheckoutTime,
-        requestedCheckinTime,
-        reason: fillPunchForm.reason.trim(),
-        hrCompensationDecision: fillPunchForm.action === "waive_no_deduction" ? "waive_no_deduction" : "unpaid",
-        finalPayMode: payMode,
-        missingPunchType: fillPunchForm.missingType,
-        ...(fillPunchRecord.isRosterPlaceholder ? {
-          rosterEmployeeId: String(fillPunchRecord.employee?._id || fillPunchRecord.employee || ""),
-          rosterDate: fillPunchRecord.date,
-        } : {}),
-      };
-      await attendanceApi.hrOverrideCorrection(fillPunchRecord._id, body);
+      const employeeName = `${fillPunchRecord.employee?.firstName || "Employee"} ${fillPunchRecord.employee?.lastName || ""}`.trim();
+      if (canReviewCorrections) {
+        const body = {
+          requestedCheckoutTime,
+          requestedCheckinTime,
+          reason: fillPunchForm.reason.trim(),
+          hrCompensationDecision: fillPunchForm.action === "waive_no_deduction" ? "waive_no_deduction" : "unpaid",
+          finalPayMode: payMode,
+          missingPunchType: fillPunchForm.missingType,
+          ...(fillPunchRecord.isRosterPlaceholder ? {
+            rosterEmployeeId: String(fillPunchRecord.employee?._id || fillPunchRecord.employee || ""),
+            rosterDate: fillPunchRecord.date,
+          } : {}),
+        };
+        await attendanceApi.hrOverrideCorrection(fillPunchRecord._id, body);
+        setApprovalNotice({ decision: "approve", action: "punch override", employeeName });
+      } else {
+        await attendanceApi.requestCorrection(fillPunchRecord._id, {
+          requestedCheckinTime,
+          requestedCheckoutTime,
+          reason: fillPunchForm.reason.trim(),
+        });
+      }
       setFillPunchOpen(false);
       setFillPunchRecord(null);
-      setApprovalNotice({ decision: "approve", action: "punch override", employeeName: `${fillPunchRecord.employee?.firstName || "Employee"} ${fillPunchRecord.employee?.lastName || ""}`.trim() });
-      const refreshed = await attendanceApi.allHistory(month, year, canViewCompleteRoster);
+      const refreshed = canViewAllAttendance ? await attendanceApi.allHistory(month, year, canViewCompleteRoster) : await attendanceApi.history(month, year);
       if (Array.isArray(refreshed)) setRecords(refreshed);
+      if (!canReviewCorrections) {
+        const refreshedCorrections = await attendanceApi.corrections("mine");
+        if (Array.isArray(refreshedCorrections)) setCorrections(refreshedCorrections);
+        alert("✅ Missing punch request submitted. HR will review and approve it.");
+      }
     } catch (err) {
       const msg = err.message || "Failed";
       setError(msg);
@@ -1143,6 +1153,9 @@ export function AttendancePage({ user }) {
                         {shouldShowCorrectCheckoutButton(item, canReviewCorrections, pendingCorrectionIds) && (
                           <button className="correction-button" onClick={() => openCorrection(item)}>Correct checkout</button>
                         )}
+                        {!canViewAllAttendance && (!item.checkIn?.time || !item.checkOut?.time) && !pendingCorrectionIds.has(String(item._id)) && (
+                          <button className="correction-button correction-button-fill" onClick={() => openFillPunch(item)}>Request fill punch</button>
+                        )}
                         {shouldShowViewRequestLink(item) && (
                               <button className="correction-button correction-button-muted" disabled>
                             View request
@@ -1197,8 +1210,8 @@ export function AttendancePage({ user }) {
                     <td>{renderAttendanceStatus(item)}</td>
                     <td>
                           <div className="attendance-row-actions attendance-row-actions-tight">
-                            <button className="correction-button correction-button-fill" onClick={() => openFillPunch(item)}>Fill punch</button>
-                            <button className="table-action table-action-danger" onClick={() => waiveMissingPunch(item)} title="Waive: excuse 0h completed, no leave deduction">Waive · 0h</button>
+                            <button className="correction-button correction-button-fill" onClick={() => openFillPunch(item)} disabled={pendingCorrectionIds.has(String(item._id))}>{canReviewCorrections ? "Fill punch" : "Request fill punch"}</button>
+                            {canReviewCorrections && <button className="table-action table-action-danger" onClick={() => waiveMissingPunch(item)} title="Waive: excuse 0h completed, no leave deduction">Waive · 0h</button>}
                         <button className="table-action" onClick={() => setSelected(item)}>View</button>
                       </div>
                     </td>
@@ -1331,8 +1344,8 @@ export function AttendancePage({ user }) {
           <aside className="form-drawer leave-modal-card">
             <div className="drawer-heading">
               <div>
-                <p className="eyebrow">HR / Admin override</p>
-                <h2>Fill missing punch — {formatDate(fillPunchRecord.date)}</h2>
+                <p className="eyebrow">{canReviewCorrections ? "HR / Admin override" : "Employee request"}</p>
+                <h2>{canReviewCorrections ? "Fill missing punch" : "Request missing punch"} — {formatDate(fillPunchRecord.date)}</h2>
                 <small style={{color:"#475569"}}>
                   {fillPunchRecord.employee ? `${fillPunchRecord.employee.firstName || ""} ${fillPunchRecord.employee.lastName || ""}`.trim() : "Employee"}
                   {fillPunchRecord.employee?.employeeCode ? ` · ${fillPunchRecord.employee.employeeCode}` : ""}
@@ -1341,19 +1354,33 @@ export function AttendancePage({ user }) {
               <button aria-label="Close" onClick={() => setFillPunchOpen(false)}><X size={20} /></button>
             </div>
             <form onSubmit={submitFillPunch}>
-              <div className="leave-policy-note" style={{background:"#ecfdf5",borderColor:"#a7f3d0",color:"#064e3b"}}>
-                <ShieldCheck size={17}/>
-                <div>
-                  <strong>Auto-approved override</strong>
-                  <span>Applying here immediately updates the attendance record — no 2-step approval. Employee is notified in app + email.</span>
+              {canReviewCorrections ? (
+                <div className="leave-policy-note" style={{background:"#ecfdf5",borderColor:"#a7f3d0",color:"#064e3b"}}>
+                  <ShieldCheck size={17}/>
+                  <div>
+                    <strong>Auto-approved override</strong>
+                    <span>Applying here immediately updates the attendance record — no 2-step approval. Employee is notified in app + email.</span>
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div className="leave-policy-note" style={{background:"#eff6ff",borderColor:"#bfdbfe",color:"#1e3a8a"}}>
+                  <ShieldCheck size={17}/>
+                  <div>
+                    <strong>Sent to HR for approval</strong>
+                    <span>Your requested punch time(s) will be reviewed by HR. The record updates only after approval, and you are notified in app + email.</span>
+                  </div>
+                </div>
+              )}
               <label>Missing punch type *
-                <select value={fillPunchForm.missingType} onChange={e=>setFillPunchForm({...fillPunchForm,missingType:e.target.value})}>
-                  <option value="checkout">Missing Checkout (user checked-in, no checkout)</option>
-                  <option value="checkin">Missing Check-in (no check-in received)</option>
-                  <option value="both">Both (no punches for entire day)</option>
-                </select>
+                {canReviewCorrections ? (
+                  <select value={fillPunchForm.missingType} onChange={e=>setFillPunchForm({...fillPunchForm,missingType:e.target.value})}>
+                    <option value="checkout">Missing Checkout (user checked-in, no checkout)</option>
+                    <option value="checkin">Missing Check-in (no check-in received)</option>
+                    <option value="both">Both (no punches for entire day)</option>
+                  </select>
+                ) : (
+                  <input readOnly value={fillPunchForm.missingType === "both" ? "Both punches" : fillPunchForm.missingType === "checkin" ? "Missing Check-in" : "Missing Checkout"} />
+                )}
               </label>
               <div className="form-row">
                 {fillPunchForm.missingType === "both" ? (
@@ -1371,7 +1398,8 @@ export function AttendancePage({ user }) {
                   </label>
                 )}
               </div>
-              <label>Reason / justification notes *<textarea required minLength="6" maxLength="1000" rows="4" value={fillPunchForm.reason} onChange={e=>setFillPunchForm({...fillPunchForm,reason:e.target.value})} placeholder="e.g. CCTV confirms employee stayed until 18:31, forgot punch, manager approved via WhatsApp"/></label>
+              <label>Reason / justification notes *<textarea required minLength={canReviewCorrections ? "6" : "10"} maxLength="1000" rows="4" value={fillPunchForm.reason} onChange={e=>setFillPunchForm({...fillPunchForm,reason:e.target.value})} placeholder="e.g. CCTV confirms employee stayed until 18:31, forgot punch, manager approved via WhatsApp"/></label>
+              {canReviewCorrections && (
               <fieldset style={{border:"1px solid #e2e8f0",borderRadius:12,padding:"14px 18px 18px",margin:"10px 0"}}>
                 <legend style={{padding:"0 8px",color:"#0f172a",fontWeight:600}}>Compensation / Deduction</legend>
                 <div style={{display:"flex",flexDirection:"column",gap:12}}>
@@ -1392,10 +1420,11 @@ export function AttendancePage({ user }) {
                   </label>
                 </div>
               </fieldset>
+              )}
               <div className="drawer-actions">
                 <button type="button" className="secondary-button" onClick={()=>setFillPunchOpen(false)} disabled={fillPunchBusy}>Cancel</button>
                 <button className="primary-button" type="submit" disabled={fillPunchBusy}>
-                  <Check size={14}/> {fillPunchBusy ? "Applying…" : "Apply & auto-approve"}
+                  <Check size={14}/> {fillPunchBusy ? (canReviewCorrections ? "Applying…" : "Submitting…") : (canReviewCorrections ? "Apply & auto-approve" : "Send request to HR")}
                 </button>
               </div>
             </form>

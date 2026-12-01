@@ -172,17 +172,8 @@ export async function processMissingCheckouts(now=new Date(),{force=false}={}){
 export async function processMissingCheckoutAlerts(now=new Date(),{force=false}={}){
   const today=startOfLocalDay(now)
   const cutoffAlert=new Date(now.getTime()-9*60*60*1000) // T-9h cutoff (was T-24h yesterday)
-  const workingDayCheck=(d)=>{
-    const key=organizationDateKey(d)
-    const day=new Date(new Date(d).getTime()+330*60_000).getUTCDay()
-    // Sunday off OR 1st/3rd Sat off => not a working day
-    if(day===0)return false
-    if(day===6){
-      const dom=Number(key.slice(8,10))
-      return [2,4,5].includes(Math.ceil(dom/7))
-    }
-    return true
-  }
+  // All days are working days now (every Saturday and Sunday included).
+  const workingDayCheck=()=>true
 
   const records=await Attendance.find({
     'missingCheckout.justificationStatus':'pending',
