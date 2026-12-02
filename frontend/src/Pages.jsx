@@ -380,6 +380,9 @@ export function AttendancePage({ user }) {
       action: "waive_no_deduction",
     }),
     [fillPunchBusy, setFillPunchBusy] = useState(false),
+    [missingDayOpen, setMissingDayOpen] = useState(false),
+    [missingDayForm, setMissingDayForm] = useState({ date: "", checkinTime: "09:15", checkoutTime: "18:31", reason: "" }),
+    [missingDayBusy, setMissingDayBusy] = useState(false),
     [auditBusy, setAuditBusy] = useState(false);
   const [recordsPage, setRecordsPage] = useState(1);
   const [manualPage, setManualPage] = useState(1);
@@ -791,6 +794,58 @@ export function AttendancePage({ user }) {
     }
   };
 
+  const openMissingDay = () => {
+    const pad = (n) => String(n).padStart(2, "0");
+    const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const dateIso = `${yesterday.getFullYear()}-${pad(yesterday.getMonth() + 1)}-${pad(yesterday.getDate())}`;
+    setMissingDayForm({ date: dateIso, checkinTime: "09:15", checkoutTime: "18:31", reason: "" });
+    setError("");
+    setMissingDayOpen(true);
+  };
+
+  const submitMissingDay = async (event) => {
+    event.preventDefault();
+    if (!missingDayForm.date) { setError("Select the date you missed the punch"); return; }
+    if (!/^\d{2}:\d{2}$/.test(missingDayForm.checkinTime) || !/^\d{2}:\d{2}$/.test(missingDayForm.checkoutTime)) {
+      setError("Enter check-in and check-out as HH:MM (24h)");
+      return;
+    }
+    if (!missingDayForm.reason.trim() || missingDayForm.reason.trim().length < 10) {
+      setError("Please provide a detailed reason (min 10 characters)");
+      return;
+    }
+    const toIso = (hhmm) => {
+      const [h, m] = hhmm.split(":").map(Number);
+      const dt = new Date(`${missingDayForm.date}T${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:00`);
+      return Number.isNaN(dt.getTime()) ? null : dt.toISOString();
+    };
+    const requestedCheckinTime = toIso(missingDayForm.checkinTime);
+    const requestedCheckoutTime = toIso(missingDayForm.checkoutTime);
+    if (!requestedCheckinTime || !requestedCheckoutTime) { setError("Invalid punch time"); return; }
+    if (!(new Date(requestedCheckoutTime).getTime() > new Date(requestedCheckinTime).getTime())) {
+      setError("Check-out time must be after check-in time");
+      return;
+    }
+    setMissingDayBusy(true);
+    setError("");
+    try {
+      await attendanceApi.requestCorrectionByDate({
+        date: missingDayForm.date,
+        requestedCheckinTime,
+        requestedCheckoutTime,
+        reason: missingDayForm.reason.trim(),
+      });
+      setMissingDayOpen(false);
+      const refreshedCorrections = await attendanceApi.corrections("mine");
+      if (Array.isArray(refreshedCorrections)) setCorrections(refreshedCorrections);
+      alert("✅ Missing day request submitted. HR will review and approve it.");
+    } catch (err) {
+      setError(err.message || "Failed to submit missing day request");
+    } finally {
+      setMissingDayBusy(false);
+    }
+  };
+
   const waiveMissingPunch = async (record) => {
     if (!canReviewCorrections) return;
     const ok = window.confirm(`Waive & mark 0 hours as excused without leave deduction for ${formatDate(record.date)}?`);
@@ -1020,6 +1075,11 @@ export function AttendancePage({ user }) {
                 <p className="eyebrow">Attendance log</p>
                 <div className="attendance-log-toolbar">
                   <h2>{weeksViewMode === "week" ? "Weekly daily records" : "Daily records"}</h2>
+                  {!canReviewCorrections && (
+                    <button type="button" className="correction-button correction-button-fill" onClick={openMissingDay} title="Forgot both punches? Request a missing attendance day">
+                      <Plus size={14} /> Report missing day
+                    </button>
+                  )}
                   {canReviewCorrections && (
                     <div className="attendance-log-tabs" role="tablist" aria-label="Attendance log tabs">
                       <button
@@ -1287,7 +1347,7 @@ export function AttendancePage({ user }) {
               <article key={request._id}>
                 <div>
                   <strong>{request.employee?.firstName ? `${request.employee.firstName} ${request.employee.lastName || ""}` : "My attendance"}</strong>
-                  <span>{formatDate(request.attendance?.date)} · Requested checkout {formatTime(request.requestedCheckoutTime)}</span>
+                  <span>{formatDate(request.attendance?.date || request.date)} · {request.requestedCheckinTime ? `In ${formatTime(request.requestedCheckinTime)}` : ""}{request.requestedCheckinTime && request.requestedCheckoutTime ? " · " : ""}{request.requestedCheckoutTime ? `Out ${formatTime(request.requestedCheckoutTime)}` : ""}</span>
                   <p>{request.reason}</p>
                 </div>
                 <StatusBadge status={request.status} />
@@ -1425,6 +1485,48 @@ export function AttendancePage({ user }) {
                 <button type="button" className="secondary-button" onClick={()=>setFillPunchOpen(false)} disabled={fillPunchBusy}>Cancel</button>
                 <button className="primary-button" type="submit" disabled={fillPunchBusy}>
                   <Check size={14}/> {fillPunchBusy ? (canReviewCorrections ? "Applying…" : "Submitting…") : (canReviewCorrections ? "Apply & auto-approve" : "Send request to HR")}
+                </button>
+              </div>
+            </form>
+          </aside>
+        </div>
+      )}
+      {missingDayOpen && (
+        <div className="drawer-layer leave-modal-layer" role="dialog" aria-modal="true" aria-label="Report missing day">
+          <button className="drawer-backdrop" onClick={() => setMissingDayOpen(false)} />
+          <aside className="form-drawer leave-modal-card">
+            <div className="drawer-heading">
+              <div>
+                <p className="eyebrow">Employee request</p>
+                <h2>Report a missing day</h2>
+                <small style={{ color: "#475569" }}>No attendance record exists for the day you missed both punches.</small>
+              </div>
+              <button aria-label="Close" onClick={() => setMissingDayOpen(false)}><X size={20} /></button>
+            </div>
+            <form onSubmit={submitMissingDay}>
+              <div className="leave-policy-note" style={{ background: "#eff6ff", borderColor: "#bfdbfe", color: "#1e3a8a" }}>
+                <ShieldCheck size={17} />
+                <div>
+                  <strong>Sent to HR for approval</strong>
+                  <span>Enter the date and the check-in / check-out times you actually worked. A record is created only after HR approves.</span>
+                </div>
+              </div>
+              <label>Date you missed both punches *
+                <input required type="date" max={new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10)} value={missingDayForm.date} onChange={e => setMissingDayForm({ ...missingDayForm, date: e.target.value })} />
+              </label>
+              <div className="form-row">
+                <label>Check-in time (HH:MM 24h) *
+                  <input required type="time" value={missingDayForm.checkinTime} onChange={e => setMissingDayForm({ ...missingDayForm, checkinTime: e.target.value })} aria-label="Proposed check-in HH:MM" />
+                </label>
+                <label>Check-out time (HH:MM 24h) *
+                  <input required type="time" value={missingDayForm.checkoutTime} onChange={e => setMissingDayForm({ ...missingDayForm, checkoutTime: e.target.value })} aria-label="Proposed check-out HH:MM" />
+                </label>
+              </div>
+              <label>Reason / justification notes *<textarea required minLength="10" maxLength="1000" rows="4" value={missingDayForm.reason} onChange={e => setMissingDayForm({ ...missingDayForm, reason: e.target.value })} placeholder="e.g. Was on client site the whole day and forgot to punch in/out; manager can confirm" /></label>
+              <div className="drawer-actions">
+                <button type="button" className="secondary-button" onClick={() => setMissingDayOpen(false)} disabled={missingDayBusy}>Cancel</button>
+                <button className="primary-button" type="submit" disabled={missingDayBusy}>
+                  <Check size={14} /> {missingDayBusy ? "Submitting…" : "Send request to HR"}
                 </button>
               </div>
             </form>

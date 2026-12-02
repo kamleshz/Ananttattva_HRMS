@@ -1,8 +1,11 @@
 import mongoose from 'mongoose'
 
 const attendanceCorrectionRequestSchema=new mongoose.Schema({
-  attendance:{type:mongoose.Schema.Types.ObjectId,ref:'Attendance',required:true,index:true},
+  attendance:{type:mongoose.Schema.Types.ObjectId,ref:'Attendance',default:null,index:true},
   employee:{type:mongoose.Schema.Types.ObjectId,ref:'Employee',required:true,index:true},
+  // Target attendance date for requests raised when no attendance record exists yet
+  // (e.g. both punches forgotten). Populated for by-date "missing punch" requests.
+  date:{type:Date,default:null,index:true},
   requestedCheckinTime:{type:Date,default:null},
   requestedCheckoutTime:{type:Date,default:null},
   reason:{type:String,required:true,trim:true,maxlength:1000},

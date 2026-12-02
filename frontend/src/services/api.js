@@ -158,6 +158,7 @@ export const attendanceApi = {
   exportExcel: (month, year) => downloadApi(`/attendance/export?month=${month}&year=${year}`),
   corrections: (scope = "mine") => api(`/attendance/corrections${scope === "all" ? "?scope=all" : ""}`),
   requestCorrection: (id, data) => api(`/attendance/${id}/correction`, { method: "POST", body: JSON.stringify(data) }),
+  requestCorrectionByDate: (data) => api("/attendance/correction-by-date", { method: "POST", body: JSON.stringify(data) }),
   reviewCorrection: (id, decision, reviewNote = "") => api(`/attendance/corrections/${id}/${decision}`, { method: "PATCH", body: JSON.stringify({ reviewNote }) }),
   faceMatchRequests: (scope = "mine") => api(`/attendance/face-match-requests${scope === "all" ? "?scope=all" : ""}`),
   requestFaceMatchApproval: (data) => api("/attendance/face-match-requests", { method:"POST", body:JSON.stringify(data) }),

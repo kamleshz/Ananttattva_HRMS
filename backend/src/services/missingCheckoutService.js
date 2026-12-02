@@ -7,7 +7,7 @@ import { User } from '../models/User.js'
 import { Notification } from '../models/Recruitment.js'
 import mongoose from 'mongoose'
 import { endOfLocalDay, startOfLocalDay, atOrganizationTime } from '../utils/date.js'
-import { sendAttendanceEscalation, sendAttendanceMissNotice, sendCheckoutReminder, sendWeeklyHoursShortfall } from './mailService.js'
+import { sendAttendanceEscalation, sendMissingPunchAlert, sendCheckoutReminder, sendWeeklyHoursShortfall } from './mailService.js'
 import { holidayKeysBetween, isScheduledWorkingDay, organizationDateKey, organizationTimeForKey } from './workingDayService.js'
 import { getAttendancePolicy } from './attendancePolicyService.js'
 import { getWeeklySummary, splitWeekByMonth } from './attendanceCalculationService.js'
@@ -171,29 +171,22 @@ export async function processMissingCheckouts(now=new Date(),{force=false}={}){
 
 export async function processMissingCheckoutAlerts(now=new Date(),{force=false}={}){
   const today=startOfLocalDay(now)
-  const cutoffAlert=new Date(now.getTime()-9*60*60*1000) // T-9h cutoff (was T-24h yesterday)
-  // All days are working days now (every Saturday and Sunday included).
-  const workingDayCheck=()=>true
+  const hrEmails=[...new Set((await User.find({isActive:true,role:{$in:['hr_admin','admin','super_admin']}}).select('email').lean()).map(item=>item.email?.trim().toLowerCase()).filter(Boolean))]
 
+  // Missing-punch alert goes out the NEXT day (i.e. attendance date is before today).
+  // force=true (manual audit trigger) also covers the current day.
   const records=await Attendance.find({
     'missingCheckout.justificationStatus':'pending',
-    $or:[
-      {date:{$lte:today}},
-      {'checkIn.time':{$lte:cutoffAlert}}
-    ],
+    ...(force?{date:{$lte:today}}:{date:{$lt:today}}),
     $or:[
       {'missingCheckout.alertSentAt':{$exists:false}},
       {'missingCheckout.alertSentAt':null}
     ]
   }).populate('employee','firstName lastName employeeCode officialEmail personalEmail user')
 
-  const eligible=force?records:records.filter(r=>{
-    return (!!(r.date && r.date<today)) || (!!(r.checkIn?.time) && r.checkIn.time<=cutoffAlert && workingDayCheck(r.date))
-  })
-
   let sent=0
 
-  for(const record of eligible){
+  for(const record of records){
     if(!record.employee)continue
     const employee=record.employee
     const employeeId=employee._id
@@ -211,7 +204,7 @@ export async function processMissingCheckoutAlerts(now=new Date(),{force=false}=
         recipient:user._id,
         type:'Missing Checkout Alert',
         title:'Action Required: Missing Checkout',
-        message:`You forgot to check out on ${formatDate(record.date)}. Submit checkout justification by ${deadlineStr}. Link: /attendance?highlight=${dateKey}`,
+        message:`You forgot to check out on ${formatDate(record.date)}. Submit the missing punch details by ${deadlineStr}. Link: /attendance?highlight=${dateKey}`,
         employee:employeeId,
         dedupeKey:`missing-checkout-alert:${employeeId}:${dateKey}`
       })
@@ -223,13 +216,23 @@ export async function processMissingCheckoutAlerts(now=new Date(),{force=false}=
     const period=`${monthParts[1]}/${monthParts[0]}`
 
     try{
-      await claimEmail({
+      const claim=await claimEmail({
         key:`missing-checkout-alert:${employeeId}:${dateKey}`,
         type:'attendance_miss',
         period:period,
         user:user,
         email:employeeEmail
       })
+      await deliver(claim,()=>sendMissingPunchAlert({
+        recipient:employeeEmail,
+        ccRecipients:hrEmails,
+        firstName:employee.firstName||user.firstName,
+        employeeName:`${employee.firstName||''} ${employee.lastName||''}`.trim(),
+        employeeCode:employee.employeeCode,
+        date:formatDate(record.date),
+        missType:'checkout',
+        deadline:deadlineStr,
+      }))
     }catch(error){
       if(error?.code!==11000)throw error
     }
@@ -244,7 +247,7 @@ export async function processMissingCheckoutAlerts(now=new Date(),{force=false}=
           'missingCheckout.history':{
             timestamp:new Date(),
             status:'alert_sent',
-            message:'In-app and email alert sent to employee',
+            message:'Missing-punch alert sent to employee and HR',
             actor:'scheduler'
           }
         }
@@ -434,8 +437,28 @@ export async function processMissingCheckInsAndEscalations(now=new Date()){
   if(lastDailyAuditKey===auditKey)return 0
   const yesterday=new Date(startOfLocalDay(now).getTime()-DAY_MS),dateKey=organizationDateKey(yesterday),dayEnd=endOfLocalDay(yesterday),holidays=await holidayKeysBetween(yesterday,dayEnd)
   if(isScheduledWorkingDay(yesterday,holidays)){
-    const employees=await Employee.find({employeeStatus:{$in:['active','notice_period']}}).select('_id firstName user').lean(),attended=new Set((await Attendance.find({date:yesterday,'checkIn.time':{$exists:true}}).distinct('employee')).map(String))
-    for(const employee of employees){if(attended.has(String(employee._id))||await approvedLeave(employee._id,yesterday,dayEnd,'full_day'))continue;const user=employee.user?await User.findOne({_id:employee.user,isActive:true}).select('_id email firstName'):null;if(!user?.email)continue;const claim=await claimEmail({key:`attendance-miss:checkin:${dateKey}:${user._id}`,type:'attendance_miss',period:dateKey,user});await deliver(claim,()=>sendAttendanceMissNotice({recipient:user.email,firstName:user.firstName||employee.firstName,date:dateKey,missType:'check_in'}))}
+    const employees=await Employee.find({employeeStatus:{$in:['active','notice_period']}}).select('_id firstName lastName employeeCode user').lean()
+    const dayRecords=await Attendance.find({date:yesterday}).select('employee checkIn checkOut').lean()
+    const attended=new Set(dayRecords.filter(item=>item.checkIn?.time).map(item=>String(item.employee)))
+    const hrEmails=[...new Set((await User.find({isActive:true,role:{$in:['hr_admin','admin','super_admin']}}).select('email').lean()).map(item=>item.email?.trim().toLowerCase()).filter(Boolean))]
+    for(const employee of employees){
+      if(attended.has(String(employee._id))||await approvedLeave(employee._id,yesterday,dayEnd,'full_day'))continue
+      const user=employee.user?await User.findOne({_id:employee.user,isActive:true}).select('_id email firstName'):null
+      if(!user?.email)continue
+      // No check-in recorded: if a check-out exists it is a missing check-in, otherwise both punches are missing.
+      const hasCheckOut=dayRecords.some(item=>String(item.employee)===String(employee._id)&&item.checkOut?.time)
+      const missType=hasCheckOut?'check_in':'both'
+      const claim=await claimEmail({key:`attendance-miss:checkin:${dateKey}:${user._id}`,type:'attendance_miss',period:dateKey,user})
+      await deliver(claim,()=>sendMissingPunchAlert({
+        recipient:user.email,
+        ccRecipients:hrEmails,
+        firstName:user.firstName||employee.firstName,
+        employeeName:`${employee.firstName||''} ${employee.lastName||''}`.trim(),
+        employeeCode:employee.employeeCode,
+        date:formatDate(yesterday),
+        missType,
+      }))
+    }
   }
   const {start,end}=weekBounds(now),today=startOfLocalDay(now),weekKey=`${organizationDateKey(start)}:${organizationDateKey(new Date(end.getTime()-1))}`
   const employees=await Employee.find({employeeStatus:{$in:['active','notice_period']}}).select('_id firstName lastName employeeCode user manager').lean(),weekHolidays=await holidayKeysBetween(start,end)

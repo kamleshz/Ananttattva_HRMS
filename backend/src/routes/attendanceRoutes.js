@@ -144,14 +144,14 @@ async function finalizeMissingCheckoutAsLeaveInline({attendance,reason,reviewerI
   return leaveRequest
 }
 
-async function sendCorrectionDecisionNotification({employeeId,correctionId,attendance,approved,reviewNote,reviewerName,kind}){
+async function sendCorrectionDecisionNotification({employeeId,correctionId,attendance,approved,reviewNote,reviewerName,kind,date}){
   const employeeUser=await User.findOne({employee:employeeId,isActive:true}).select('_id email firstName lastName').lean()
   if(!employeeUser)return
   const dedupeKey=`attendance-correction-decision:${employeeId}:${correctionId}`
   const punchLabel=kind==='missing_checkin'?'check-in':kind==='missing_both'?'check-in and check-out':'check-out'
   const type=approved?'Attendance Correction Approved':'Attendance Correction Rejected'
   const title=approved?`Attendance ${punchLabel} correction approved`:`Attendance ${punchLabel} correction rejected`
-  const dateLabel=fmtDDMMYYYY(attendance.date)
+  const dateLabel=fmtDDMMYYYY(attendance?.date||date||new Date())
   let message
   if(approved){
     const actualMinutes=attendance.checkIn?.time&&attendance.checkOut?.time?Math.max(0,Math.floor((attendance.checkOut.time-attendance.checkIn.time)/60000)):Number(attendance.workingMinutes)||0
@@ -447,6 +447,43 @@ router.get('/export', asyncHandler(async (req,res) => {
   res.send(Buffer.from(buffer))
 }))
 
+router.post('/correction-by-date', asyncHandler(async (req,res)=>{
+  if(!req.user.employee)throw new HttpError(409,'No employee profile is linked to this account')
+  const input=z.object({
+    date:z.coerce.date(),
+    requestedCheckinTime:z.coerce.date(),
+    requestedCheckoutTime:z.coerce.date(),
+    reason:z.string().trim().min(10,'Please provide a detailed correction reason').max(1000),
+  }).parse(req.body)
+  const dayStart=startOfLocalDay(input.date)
+  if(dayStart>=startOfLocalDay())throw new HttpError(422,'Missing punch can only be requested for a past date')
+  const requestedCheckin=new Date(input.requestedCheckinTime)
+  const requestedCheckout=new Date(input.requestedCheckoutTime)
+  if(!(requestedCheckout>requestedCheckin))throw new HttpError(422,{code:'CHECKOUT_BEFORE_CHECKIN',message:'Requested check-out time must be after check-in'})
+  const maxEnd=new Date(dayStart);maxEnd.setDate(maxEnd.getDate()+2);maxEnd.setHours(23,59,59,999)
+  for(const stamp of [requestedCheckin,requestedCheckout]){
+    if(stamp<dayStart||stamp>maxEnd)throw new HttpError(422,{code:'PUNCH_OUTSIDE_RANGE',message:'Punch time must fall within the attendance date (max 2 days after)'})
+  }
+  const existing=await Attendance.findOne({employee:req.user.employee._id,date:dayStart}).select('_id').lean()
+  if(existing)throw new HttpError(409,'An attendance record already exists for this date. Use the fill punch action on that row instead.')
+  if(await AttendanceCorrectionRequest.exists({employee:req.user.employee._id,date:dayStart,status:'pending'}))throw new HttpError(409,'A missing-punch request is already pending for this date')
+  const request=await AttendanceCorrectionRequest.create({
+    attendance:null,
+    employee:req.user.employee._id,
+    date:dayStart,
+    requestedCheckinTime:requestedCheckin,
+    requestedCheckoutTime:requestedCheckout,
+    reason:input.reason,
+    kind:'missing_both',
+    submittedWithinDeadline:true,
+    isHrOverride:false,
+    overrideBy:null,
+  })
+  const reviewers=await User.find({role:{$in:['hr_admin','admin','super_admin']},isActive:true}).select('_id')
+  if(reviewers.length)await Notification.insertMany(reviewers.map(reviewer=>({recipient:reviewer._id,type:'Attendance Correction',title:'Missing punch requested',message:`${req.user.firstName} ${req.user.lastName} requested a missing punch for ${fmtDDMMYYYY(dayStart)}.`,employee:req.user.employee._id})))
+  res.status(201).json({success:true,data:request})
+}))
+
 router.post('/:id/correction', asyncHandler(async (req,res)=>{
   if(!req.user.employee)throw new HttpError(409,'No employee profile is linked to this account')
   const input=z.object({
@@ -562,7 +599,13 @@ router.patch('/corrections/:id/approve', authorize('hr_admin','admin','super_adm
   const input=z.object({reviewNote:z.string().trim().max(500).default('')}).parse(req.body)
   const request=await AttendanceCorrectionRequest.findById(req.params.id)
   if(!request||request.status!=='pending')throw new HttpError(409,'This correction request is no longer pending')
-  const attendance=await Attendance.findById(request.attendance)
+  let attendance=request.attendance?await Attendance.findById(request.attendance):null
+  if(!attendance&&request.date){
+    const dayStart=startOfLocalDay(request.date)
+    attendance=await Attendance.findOne({employee:request.employee,date:dayStart})
+    if(!attendance)attendance=new Attendance({employee:request.employee,date:dayStart,status:'absent',attendanceMode:'office',workingMinutes:0,missedCheckIn:true,missedCheckOut:true,completionStatus:'incomplete'})
+    request.attendance=attendance._id
+  }
   if(!attendance)throw new HttpError(404,'Attendance record not found')
   const existingCheckin=attendance.checkIn?.time||null
   const existingCheckout=attendance.checkOut?.time||null
@@ -645,29 +688,30 @@ router.patch('/corrections/:id/reject', authorize('hr_admin','admin','super_admi
   const input=z.object({reviewNote:z.string().trim().min(3,'A rejection reason is required').max(500)}).parse(req.body)
   const request=await AttendanceCorrectionRequest.findById(req.params.id)
   if(!request||request.status!=='pending')throw new HttpError(409,'This correction request is no longer pending')
-  const attendance=await Attendance.findById(request.attendance)
-  if(!attendance)throw new HttpError(404,'Attendance record not found')
+  const attendance=request.attendance?await Attendance.findById(request.attendance):null
   request.status='rejected'
   request.reviewedBy=req.user._id
   request.reviewedAt=new Date()
   request.reviewNote=input.reviewNote
   await request.save()
-  await finalizeMissingCheckoutAsLeaveInline({attendance,reason:'Justification rejected',reviewerId:req.user._id})
-  attendance.missingCheckout=attendance.missingCheckout||{}
-  attendance.missingCheckout.reviewAction='rejected'
-  attendance.missingCheckout.reviewerId=req.user._id
-  attendance.missingCheckout.reviewNote=input.reviewNote
-  if(!Array.isArray(attendance.missingCheckout.history))attendance.missingCheckout.history=[]
-  attendance.missingCheckout.history.push({
-    timestamp:new Date(),
-    status:'rejected',
-    message:`Correction rejected by HR. ${input.reviewNote.substring(0,80)}`,
-    actor:`hr_reject:${req.user._id}`,
-  })
-  await attendance.save()
   const reviewerName=`${req.user.firstName||''} ${req.user.lastName||''}`.trim()
-  await sendCorrectionDecisionNotification({employeeId:request.employee,correctionId:request._id,attendance,approved:false,reviewNote:input.reviewNote,reviewerName,kind:request.kind})
-  await invalidateWeeklyAuditKeysForDate(attendance)
+  if(attendance){
+    await finalizeMissingCheckoutAsLeaveInline({attendance,reason:'Justification rejected',reviewerId:req.user._id})
+    attendance.missingCheckout=attendance.missingCheckout||{}
+    attendance.missingCheckout.reviewAction='rejected'
+    attendance.missingCheckout.reviewerId=req.user._id
+    attendance.missingCheckout.reviewNote=input.reviewNote
+    if(!Array.isArray(attendance.missingCheckout.history))attendance.missingCheckout.history=[]
+    attendance.missingCheckout.history.push({
+      timestamp:new Date(),
+      status:'rejected',
+      message:`Correction rejected by HR. ${input.reviewNote.substring(0,80)}`,
+      actor:`hr_reject:${req.user._id}`,
+    })
+    await attendance.save()
+    await invalidateWeeklyAuditKeysForDate(attendance)
+  }
+  await sendCorrectionDecisionNotification({employeeId:request.employee,correctionId:request._id,attendance,approved:false,reviewNote:input.reviewNote,reviewerName,kind:request.kind,date:request.date})
   const result=await AttendanceCorrectionRequest.findById(request._id).populate('employee','firstName lastName employeeCode department').populate('attendance','date checkIn checkOut status autoCheckout workingMinutes exceptionStatus missingCheckout')
   res.json({success:true,data:result})
 }))
@@ -678,8 +722,16 @@ router.patch('/corrections/:id/reopen', authorize('hr_admin','admin','super_admi
   const request=await AttendanceCorrectionRequest.findById(req.params.id)
   if(!request)throw new HttpError(404,'Correction request not found')
   if(!['approved','rejected'].includes(request.status))throw new HttpError(409,'Only approved or rejected corrections can be reopened')
-  const attendance=await Attendance.findById(request.attendance)
-  if(!attendance)throw new HttpError(404,'Attendance record not found')
+  const attendance=request.attendance?await Attendance.findById(request.attendance):null
+  if(!attendance){
+    request.status='pending'
+    request.reviewedBy=null
+    request.reviewedAt=null
+    request.reviewNote=''
+    await request.save()
+    const reopened=await AttendanceCorrectionRequest.findById(request._id).populate('employee','firstName lastName employeeCode department').populate('attendance','date checkIn checkOut status autoCheckout workingMinutes exceptionStatus missingCheckout')
+    return res.json({success:true,data:reopened})
+  }
   attendance.missingCheckout=attendance.missingCheckout||{}
   const reviewAction=attendance.missingCheckout.reviewAction
   if(!reviewAction||reviewAction==='none')throw new HttpError(409,'Correction has no review action to reopen')

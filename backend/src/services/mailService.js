@@ -570,6 +570,31 @@ export async function sendAttendanceMissNotice({ recipient, firstName, date, mis
   return sendGraphEmail({ recipient, subject: `🚨 Attendance exception: ${label}`, html })
 }
 
+export async function sendMissingPunchAlert({ recipient, ccRecipients = [], firstName, employeeName, employeeCode, date, missType = 'checkout', deadline }) {
+  const isBoth = missType === 'both'
+  const label = isBoth ? 'Missing check-in and check-out' : 'Missing check-out'
+  const base = env.clientUrl.replace(/\/$/, '')
+  const displayName = employeeName || firstName || 'Employee'
+  const html = companyEmailTemplate({
+    greeting: '🚨  Missing punch alert',
+    summary: isBoth
+      ? `${escapeHtml(displayName)} did not record a check-in or a check-out on ${escapeHtml(date)}. Please fill in the missing punch details.`
+      : `${escapeHtml(displayName)} checked in on ${escapeHtml(date)} but did not record a check-out. Please fill in the missing punch details.`,
+    details: [
+      { label: 'Employee', value: employeeCode ? `${displayName} (${employeeCode})` : displayName, icon: '👤' },
+      { label: 'Date', value: date, icon: '📅' },
+      { label: 'Exception', value: label, icon: '⚠️' },
+      ...(deadline ? [{ label: 'Justification deadline', value: deadline, icon: '⏳' }] : []),
+    ],
+    actionLabel: '✍️  Fill missing punch',
+    actionUrl: `${base}/attendance`,
+    variant: 'danger',
+    employeeName: displayName,
+    footer: 'HR, Admin and Super Admin have been copied for visibility. Add the missing punch time(s) with a reason so they can be approved.',
+  })
+  return sendGraphEmail({ recipient, ccRecipients, subject: `🚨 Missing punch: ${displayName} — ${label} on ${date}`, html })
+}
+
 export async function sendAttendanceEscalation({ recipient, ccRecipients = [], employeeName, employeeCode, week, misses, allTagged = null, totalTrue = null }) {
   const trueCount = Number.isFinite(totalTrue) ? totalTrue : Array.isArray(misses) ? misses.length : 0
   const breakdownRows = Array.isArray(allTagged) && allTagged.length > 0 ? allTagged : null
