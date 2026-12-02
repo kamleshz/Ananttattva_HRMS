@@ -4013,7 +4013,13 @@ export function EmployeeBiometricPage({ employeeId }) {
     setBusy(true);
     setError("");
     try {
-      if(SERVER_FACE_ENABLED)await biometricApi.enroll({employeeId,challengeId:enrollment.challengeId,completedSteps:enrollment.completedSteps,samples:enrollment.biometricSamples.map(({pose,photo})=>({pose,photo}))});
+      if(SERVER_FACE_ENABLED){
+        // Enrollment challenges are single-use (consumed in Redis). Always mint a
+        // fresh challenge right before submitting so retakes/retries never hit an
+        // expired or already-used challenge.
+        const challenge = await biometricApi.challenge('enroll','office',employeeId);
+        await biometricApi.enroll({employeeId,challengeId:challenge.challengeId,completedSteps:enrollment.biometricSamples.map(({pose})=>pose),samples:enrollment.biometricSamples.map(({pose,photo})=>({pose,photo}))});
+      }
       else await employeeApi.updateBiometrics(employeeId, enrollment);
       navigate("/people");
     } catch (requestError) {
