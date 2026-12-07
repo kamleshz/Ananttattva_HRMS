@@ -23,6 +23,7 @@ import {
   Plane,
   Plus,
   ReceiptText,
+  RotateCcw,
   Search,
   ScanFace,
   ShieldCheck,
@@ -4141,6 +4142,23 @@ export function ReportsPage({ user }) {
   const [error, setError] = useState("");
   const [exporting, setExporting] = useState(false);
   const [auditBusy, setAuditBusy] = useState(false);
+  const [migrateBusy, setMigrateBusy] = useState(false);
+  const runBiometricMigration = async () => {
+    if (migrateBusy) return;
+    if (!window.confirm("Migrate all employees whose biometric templates use an older engine/model version? This rebuilds SFace templates from retained trusted enrollment photos and preserves legacy data.")) return;
+    setMigrateBusy(true);
+    try {
+      const results = await biometricApi.migrateBatch({ employeeIds: [], dryRun: false });
+      const migrated = results.filter((item) => item.status === "migrated").length;
+      const already = results.filter((item) => item.status === "already_migrated").length;
+      const reEnroll = results.filter((item) => item.status === "re_enrollment_required").length;
+      alert(`Biometric migration complete.\n\n• Processed: ${results.length}\n• Migrated to SFace: ${migrated}\n• Already compatible: ${already}\n• Require live re-enrollment: ${reEnroll}`);
+    } catch (err) {
+      alert(`Biometric migration failed: ${err?.message || String(err)}`);
+    } finally {
+      setMigrateBusy(false);
+    }
+  };
   const runReportsAudit = async (fromPage = "Reports MIS") => {
     if (auditBusy) return;
     setAuditBusy(true);
@@ -4191,7 +4209,7 @@ export function ReportsPage({ user }) {
   return <div className="mis-dashboard">
     <header className="mis-header">
       <div className="mis-brand"><img src="/assets/ananttattva-logo.png?v=20260915" alt="Anant Tattva"/><div><span>Analytics · Attendance</span><h1>HRMS Dashboard</h1><p>Date-range employee working-hours MIS</p></div></div>
-      <div className="mis-controls"><label>From date<input type="date" value={from} max={to} onChange={(event)=>setFrom(event.target.value)}/></label><label>To date<input type="date" value={to} min={from} max={today} onChange={(event)=>setTo(event.target.value)}/></label>{canReviewCorrections && <button type="button" className="secondary-button small" disabled={auditBusy} onClick={() => runReportsAudit("Reports MIS")}><AlertTriangle size={13}/>{auditBusy?"Running…":"Run audit now"}</button>}<button type="button" className="primary-button" disabled={exporting||!data} onClick={exportPdf}><Download size={15}/>{exporting?'Preparing PDF…':'Download PDF'}</button></div>
+      <div className="mis-controls"><label>From date<input type="date" value={from} max={to} onChange={(event)=>setFrom(event.target.value)}/></label><label>To date<input type="date" value={to} min={from} max={today} onChange={(event)=>setTo(event.target.value)}/></label>{canReviewCorrections && <button type="button" className="secondary-button small" disabled={auditBusy} onClick={() => runReportsAudit("Reports MIS")}><AlertTriangle size={13}/>{auditBusy?"Running…":"Run audit now"}</button>}{canReviewCorrections && SERVER_FACE_ENABLED && <button type="button" className="secondary-button small" disabled={migrateBusy} onClick={runBiometricMigration}><RotateCcw size={13}/>{migrateBusy?"Migrating…":"Migrate legacy face templates"}</button>}<button type="button" className="primary-button" disabled={exporting||!data} onClick={exportPdf}><Download size={15}/>{exporting?'Preparing PDF…':'Download PDF'}</button></div>
     </header>
     {!data ? <StateMessage>Loading attendance MIS…</StateMessage> : <>
       {error && <StateMessage error>{error}</StateMessage>}
