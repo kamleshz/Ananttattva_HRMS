@@ -116,6 +116,20 @@ class BiometricService:
         mean = sum(vectors) / len(vectors)
         return mean / math.sqrt(float((mean * mean).sum()))
 
+    async def _attempt_transparent_migration(
+        self, user: dict[str, Any], employee_id: str, request_meta: dict[str, str | None]
+    ) -> None:
+        """Rebuild an incompatible template from retained trusted enrollment photos.
+
+        Employees enrolled under a previous engine/model version (or browser templates) would
+        otherwise be blocked at verification time. This reuses the migration path and swallows
+        analysis errors so a single unusable legacy photo cannot break the verification flow.
+        """
+        try:
+            await self.migrate(user, employee_id, request_meta)
+        except AppError:
+            return
+
     async def enroll(
         self, user: dict[str, Any], payload: EnrollmentRequest, request_meta: dict[str, str | None]
     ) -> BiometricStatus:
@@ -278,6 +292,12 @@ class BiometricService:
         if not employee:
             raise AppError(404, "Employee not found")
         templates = self.repository.decrypt_templates(employee)
+        if not templates:
+            # Transparently rebuild a template when the stored enrollment was created by a
+            # previous engine/model version but retained trusted photos are still available.
+            await self._attempt_transparent_migration(user, challenge["employeeId"], request_meta)
+            employee = await self.repository.employee(challenge["employeeId"]) or employee
+            templates = self.repository.decrypt_templates(employee)
         if not templates:
             status = await self.repository.safe_status(employee)
             code = (
