@@ -73,7 +73,8 @@ export default function AttendanceVerificationDrawer({
   manualFallback,
 }) {
   const videoRef = useRef(null),
-    canvasRef = useRef(null);
+    canvasRef = useRef(null),
+    autoSubmitRef = useRef(false);
   const [stream, setStream] = useState(null),
     [model, setModel] = useState(null),
     [identityModel, setIdentityModel] = useState(null),
@@ -97,6 +98,7 @@ export default function AttendanceVerificationDrawer({
   const [mismatch, setMismatch] = useState(null),
     [faceAttempts, setFaceAttempts] = useState(0),
     [fallbackFailure, setFallbackFailure] = useState(null),
+    [autoSubmitting, setAutoSubmitting] = useState(false),
     [cameraErrorCode, setCameraErrorCode] = useState(
       navigator.mediaDevices?.getUserMedia ? "" : "CAMERA_NOT_AVAILABLE",
     );
@@ -370,10 +372,13 @@ export default function AttendanceVerificationDrawer({
       }
     } finally {
       setBusy(false);
+      setAutoSubmitting(false);
     }
   }
   async function retake() {
     stream?.getTracks().forEach((track) => track.stop());
+    autoSubmitRef.current = false;
+    setAutoSubmitting(false);
     setPhoto("");
     setFaceTemplate(null);
     setChallenge(null);
@@ -397,6 +402,17 @@ export default function AttendanceVerificationDrawer({
       livenessScore >= 0.65,
     ),
     challengeText = challengeCopy[challenge?.challenge];
+
+  // Auto-submit attendance as soon as the live photo is captured and ready,
+  // instead of waiting for the user to tap Submit. Guarded so it fires at most
+  // once per captured photo (reset on retake / new capture).
+  useEffect(() => {
+    if (ready && !busy && !mismatch && !fallbackFailure && !autoSubmitRef.current) {
+      autoSubmitRef.current = true;
+      setAutoSubmitting(true);
+      submit();
+    }
+  }, [ready, busy, mismatch, fallbackFailure]);
   return (
     <div className="drawer-layer">
       <button className="drawer-backdrop" onClick={close} />
@@ -534,8 +550,9 @@ export default function AttendanceVerificationDrawer({
           <div>
             <Clock3 size={16} />
             <span>
-              Your live photo must match your enrolled identity. Location is
-              recorded only when available and never blocks attendance.
+              {ready && !busy
+                ? "Photo captured — attendance is being submitted automatically."
+                : "Your live photo must match your enrolled identity. Location is recorded only when available and never blocks attendance."}
             </span>
           </div>
           <button
@@ -544,7 +561,9 @@ export default function AttendanceVerificationDrawer({
             onClick={submit}
           >
             {busy
-              ? "Verifying photo and recording…"
+              ? autoSubmitting
+                ? "Auto-submitting…"
+                : "Verifying photo and recording…"
               : mode === "check-out"
                 ? "Submit check out"
                 : "Submit check in"}{" "}
