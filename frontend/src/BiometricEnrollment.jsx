@@ -31,7 +31,19 @@ export default function BiometricEnrollment({ value, onChange, employeeId }) {
         SERVER_FACE_ENABLED?biometricApi.challenge('enroll','office',employeeId):Promise.resolve(null),
       ])
       setModel(landmarker);setIdentityModel(identity);setEnrollmentChallenge(challenge);setStream(mediaStream)
-    }catch{setError('Camera or secure face-recognition model is unavailable.')}
+    }catch(startError){
+      const message = startError?.message || String(startError)
+      const friendly = /Permission|NotAllowed/i.test(message)
+        ? 'Camera permission was denied. Please allow camera access and try again.'
+        : /NotFound|overconstrained|NotReadable/i.test(message)
+          ? 'Camera could not be started. It may be in use by another app or unavailable on this device.'
+          : /model|load|FaceLandmarker/i.test(message)
+            ? 'Secure face-detection model could not be loaded. Check your internet connection and reload the page.'
+            : /enrollment|challenge|409|403|503/i.test(message)
+              ? `Enrollment setup failed: ${message}`
+              : `Camera or secure face-recognition model is unavailable. (${message})`
+      setError(friendly)
+    }
     finally{setLoading(false)}
   }
 
