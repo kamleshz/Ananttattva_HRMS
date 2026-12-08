@@ -2855,6 +2855,7 @@ export function RequestsPage({ user, currentEmployeeId, onPendingCountChange }) 
     [activeTab, setActiveTab] = useState("requests"),
     [reviewSummary, setReviewSummary] = useState(null),
     [reviewUserId, setReviewUserId] = useState("all"),
+    [reviewMonth, setReviewMonth] = useState("all"),
     [selectedReviewCategory, setSelectedReviewCategory] = useState(""),
     [reviewLoading, setReviewLoading] = useState(false),
     [reviewError, setReviewError] = useState("");
@@ -2917,7 +2918,10 @@ export function RequestsPage({ user, currentEmployeeId, onPendingCountChange }) 
     let active = true;
     setReviewLoading(true);
     setReviewError("");
-    leaveApi.reviewSummary(scope)
+    const [filterYear, filterMonth] = reviewMonth === "all"
+      ? [undefined, undefined]
+      : reviewMonth.split("-").map(Number);
+    leaveApi.reviewSummary(scope, { month: filterMonth, year: filterYear })
       .then((summary) => {
         if (!active) return;
         const employees = Array.isArray(summary?.employees) ? summary.employees : [];
@@ -2935,7 +2939,7 @@ export function RequestsPage({ user, currentEmployeeId, onPendingCountChange }) 
         if (active) setReviewLoading(false);
       });
     return () => { active = false; };
-  }, [activeTab, scope]);
+  }, [activeTab, scope, reviewMonth]);
   async function review(id, decision, note = "", extra = {}) {
     try {
       const updated = await leaveApi.review(id, decision, note, extra);
@@ -2989,6 +2993,21 @@ export function RequestsPage({ user, currentEmployeeId, onPendingCountChange }) 
       setExporting(false);
     }
   }
+  const reviewMonthOptions = useMemo(() => {
+    const options = [];
+    const today = new Date();
+    for (let index = 0; index < 18; index += 1) {
+      const date = new Date(today.getFullYear(), today.getMonth() - index, 1);
+      options.push({
+        value: `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`,
+        label: new Intl.DateTimeFormat("en", { month: "long", year: "numeric" }).format(date),
+      });
+    }
+    return options;
+  }, []);
+  const reviewMonthLabel = reviewMonth === "all"
+    ? ""
+    : reviewMonthOptions.find((option) => option.value === reviewMonth)?.label || "";
   const reviewEmployees = reviewSummary?.employees || [];
   const selectedReviewEmployee = reviewUserId === "all"
     ? null
@@ -3060,21 +3079,36 @@ export function RequestsPage({ user, currentEmployeeId, onPendingCountChange }) 
             ) : (
               <>
                 <div className="leave-review-toolbar">
-                  <label>
-                    Filter by user
-                    <select value={reviewUserId} onChange={(event) => setReviewUserId(event.target.value)}>
-                    <option value="all">All users in this view</option>
-                      {reviewEmployees.map((employee) => (
-                        <option key={employee.employeeId} value={employee.employeeId}>
-                          {employee.name}{employee.employeeCode ? ` · ${employee.employeeCode}` : ""}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                  <div className="leave-review-filters">
+                    <label>
+                      Filter by user
+                      <select value={reviewUserId} onChange={(event) => setReviewUserId(event.target.value)}>
+                      <option value="all">All users in this view</option>
+                        {reviewEmployees.map((employee) => (
+                          <option key={employee.employeeId} value={employee.employeeId}>
+                            {employee.name}{employee.employeeCode ? ` · ${employee.employeeCode}` : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      Filter by month
+                      <select
+                        value={reviewMonth}
+                        onChange={(event) => { setReviewMonth(event.target.value); setSelectedReviewCategory(""); }}
+                      >
+                        <option value="all">All months</option>
+                        {reviewMonthOptions.map((option) => (
+                          <option key={option.value} value={option.value}>{option.label}</option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
                   <p>
                     {selectedReviewEmployee
                       ? `Leave totals for ${selectedReviewEmployee.name}.`
                       : "Totals for employees visible in the current Requests scope."}
+                    {" "}{reviewMonthLabel ? `Showing ${reviewMonthLabel}.` : "Showing all months."}
                     {" "}Approved amounts are taken; pending amounts are awaiting approval.
                   </p>
                 </div>

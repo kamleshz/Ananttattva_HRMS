@@ -217,7 +217,11 @@ export const employeeApi = {
 export const leaveApi = {
   balance: () => api('/leaves/balance'),
   exportExcel: (scope = "mine") => downloadApi(`/leaves/export?scope=${encodeURIComponent(scope)}`),
-  reviewSummary: (scope = "mine") => api(`/leaves/review-summary?scope=${encodeURIComponent(scope)}`),
+  reviewSummary: (scope = "mine", { month, year } = {}) => {
+    const params = new URLSearchParams({ scope });
+    if (month && year) { params.set("month", String(month)); params.set("year", String(year)); }
+    return api(`/leaves/review-summary?${params.toString()}`);
+  },
   list: async (scope = "mine") => {
     const payload = await api(`/leaves${scope === "mine" ? "" : `?scope=${scope}`}`);
     if (payload && Array.isArray(payload)) {

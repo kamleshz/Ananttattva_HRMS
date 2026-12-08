@@ -19,6 +19,7 @@ import {
 } from '../services/leavePolicyService.js'
 import { sendLeaveApprovalRequest, sendLeaveDecision, sendLeaveOverrideNotice } from '../services/mailService.js'
 import { organizationDateKey } from '../services/workingDayService.js'
+import { organizationMonthBoundsFor } from '../utils/date.js'
 import { splitWeekByMonth } from '../services/attendanceCalculationService.js'
 import writeXlsxFile from 'write-excel-file/node'
 import { ATTENDANCE_REPORT_THEME, reportCell, reportHeaderRow, reportSectionRow, statusCellStyle } from '../utils/excelReportStyle.js'
@@ -299,6 +300,14 @@ router.get('/review-summary', asyncHandler(async (req, res) => {
     filter = { employee: currentEmployeeId }
   } else {
     filter = { employee: null }
+  }
+
+  // Optional month filter: keeps requests whose leave dates fall in that month.
+  const month = Number(req.query.month)
+  const year = Number(req.query.year)
+  if (Number.isInteger(month) && month >= 1 && month <= 12 && Number.isInteger(year) && year > 2000) {
+    const { start, end } = organizationMonthBoundsFor(year, month)
+    filter = { ...filter, startDate: { $lt: end }, endDate: { $gte: start } }
   }
 
   const requests = await LeaveRequest.find(filter)
