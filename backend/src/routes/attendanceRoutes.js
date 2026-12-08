@@ -1062,7 +1062,8 @@ router.get('/me', asyncHandler(async (req, res) => {
 // Idempotent — safe to call multiple times in a row; only notifies once per issue
 router.post('/audit/run-now', authorize('super_admin','admin','hr_admin'), asyncHandler(async (req,res) => {
   const result=await triggerAttendanceAuditNow(new Date())
-  res.json({success:true,message:'Attendance audit pipeline executed. Counts are idempotent (not sent twice).',data:result})
+  const failed=result.errors?Object.keys(result.errors):[]
+  res.json({success:true,message:failed.length?`Attendance audit ran with ${failed.length} step(s) failing: ${failed.join(', ')}. Counts are idempotent (not sent twice).`:'Attendance audit pipeline executed. Counts are idempotent (not sent twice).',data:result})
 }))
 
 export default router

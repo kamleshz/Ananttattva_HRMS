@@ -655,12 +655,26 @@ export function startMissingCheckoutScheduler(){const run=async()=>{await proces
 
 export async function triggerAttendanceAuditNow(now=new Date()){
   // Manual trigger — run ALL 6 audit steps NOW with force=true to skip 24h/weekly date locks (only idempotent dedupe happens via ScheduledEmail unique key + alertSentAt
+  // Each step runs independently so one failing step (bad legacy record, mail error) cannot abort the rest or surface as a blanket HTTP 500.
   const result={}
-  result.reminders=await processCheckoutReminders(now)
-  result.detectedMissing=await processMissingCheckouts(now,{force:true})
-  result.alertsSent=await processMissingCheckoutAlerts(now,{force:true})
-  result.finalized=await processMissingCheckoutFinalization(now)
-  result.escalations=await processMissingCheckInsAndEscalations(now)
-  result.weeklyShortfallSent=await processWeeklyHoursCompliance(now)
+  const errors={}
+  const steps=[
+    ['reminders',()=>processCheckoutReminders(now)],
+    ['detectedMissing',()=>processMissingCheckouts(now,{force:true})],
+    ['alertsSent',()=>processMissingCheckoutAlerts(now,{force:true})],
+    ['finalized',()=>processMissingCheckoutFinalization(now)],
+    ['escalations',()=>processMissingCheckInsAndEscalations(now)],
+    ['weeklyShortfallSent',()=>processWeeklyHoursCompliance(now)],
+  ]
+  for(const [name,run] of steps){
+    try{
+      result[name]=await run()
+    }catch(error){
+      result[name]=null
+      errors[name]=String(error?.message||error)
+      console.error(`[attendance-audit] step "${name}" failed:`,error)
+    }
+  }
+  if(Object.keys(errors).length>0)result.errors=errors
   return result
 }

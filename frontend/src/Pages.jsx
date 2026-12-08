@@ -4165,13 +4165,18 @@ export function ReportsPage({ user }) {
     try {
       const result = await attendanceApi.triggerAuditNow();
       const summary = (result && result.data) || {};
-      alert(
-        `${fromPage} audit pipeline ran successfully (idempotent).\n\n` +
-        `• Detected missing punches: ${summary.detectedMissing ?? 0}\n` +
-        `• Justification alerts sent now: ${summary.alertsSent ?? 0}\n` +
-        `• Reminders queued: ${summary.remindersSent ?? 0}\n\n` +
-        `Switch to Attendance → Missing punches tab to review records and apply Fill punch / Waive overrides.`
-      );
+      const failed = summary.errors ? Object.entries(summary.errors) : [];
+      const lines = [
+        `• Detected missing punches: ${summary.detectedMissing ?? 0}`,
+        `• Justification alerts sent now: ${summary.alertsSent ?? 0}`,
+        `• Checkout reminders: ${summary.reminders ?? 0}`,
+        `• Finalized (justification expired): ${summary.finalized ?? 0}`,
+        `• Weekly shortfall mails: ${summary.weeklyShortfallSent ?? 0}`,
+      ];
+      const tail = failed.length
+        ? `\n\n⚠ ${failed.length} step(s) failed:\n${failed.map(([key, value]) => `• ${key}: ${value}`).join("\n")}\nCheck the server logs for the full stack trace.`
+        : `\n\nSwitch to Attendance → Missing punches tab to review records and apply Fill punch / Waive overrides.`;
+      alert(`${fromPage} audit pipeline ran (idempotent).\n\n${lines.join("\n")}${tail}`);
     } catch (err) {
       alert(`Audit failed: ${err?.message || String(err)}`);
     } finally {
