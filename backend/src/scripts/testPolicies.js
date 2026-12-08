@@ -29,6 +29,6 @@ assert.equal(automaticCheckout.getHours(),18)
 assert.equal(automaticCheckout.getMinutes(),30)
 assert.equal(scheduledShiftCheckout(new Date(2026,6,31),new Date(2026,6,31,20,0),'18:30').getHours(),20)
 
-assert.deepEqual(buildApprovalChain(),['manager','hr_admin','super_admin'])
+assert.deepEqual(buildApprovalChain(),['manager','hr_admin'])
 
 console.log(JSON.stringify({latePolicy:'passed',halfDayEscalation:'passed',allowanceCap:'passed',allowanceDeadline:'passed',allowanceReminder:'passed',missingCheckout:'passed',leaveApprovalChain:'passed'}))

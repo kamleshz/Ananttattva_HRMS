@@ -17,7 +17,7 @@ import {
   proratedAnnualPaidLeaves,
   validateLeaveRequest,
 } from '../services/leavePolicyService.js'
-import { sendLeaveApprovalRequest, sendLeaveDecision, sendLeaveOverrideNotice } from '../services/mailService.js'
+import { sendLeaveApprovalRequest, sendLeaveDecision } from '../services/mailService.js'
 import { organizationDateKey } from '../services/workingDayService.js'
 import { organizationMonthBoundsFor } from '../utils/date.js'
 import { splitWeekByMonth } from '../services/attendanceCalculationService.js'
@@ -600,7 +600,6 @@ router.post('/', asyncHandler(async (req, res) => {
   chainMap.manager = await findNextManagerUser(employee._id, reportingManager)
   if (!chainMap.manager) throw new HttpError(422, 'An active reporting manager must be assigned before applying for leave.')
   if (!chainMap.hr.length) throw new HttpError(422, 'No active HR Admin is available to review leave requests.')
-  if (!chainMap.superAdmins.length) throw new HttpError(422, 'No active Admin or Super Admin is available to review leave requests.')
   const steps = requiredSteps.map((role) => {
     const step = { role, status: 'pending', comment: '' }
     if (role === 'manager' && reportingManager) {
@@ -702,7 +701,6 @@ router.patch('/:id/:decision', authorize('super_admin', 'admin', 'hr_admin', 'ma
   const workflow = request.workflow || { requiredSteps: [], steps: [], currentStepIndex: 0, nextRole: null }
   const nextRole = workflow.nextRole
   const approved = req.params.decision === 'approve'
-  const isSuperAdminOverride = req.user.role === 'super_admin' && nextRole !== 'super_admin'
   if (req.params.decision === 'reject' && input.reviewNote.trim().length < 3) {
     throw new HttpError(422, 'A rejection reason is required.')
   }
@@ -727,16 +725,13 @@ router.patch('/:id/:decision', authorize('super_admin', 'admin', 'hr_admin', 'ma
     canAct = true
     activeRole = 'manager'
   } else if (req.user.role === 'hr_admin') {
-    if (nextRole === 'hr_admin' || !nextRole) {
+    // HR is the final approval stage (Manager -> HR). nextRole === 'super_admin'
+    // only appears on requests raised before Super Admin was dropped, so HR also
+    // closes those out here.
+    if (nextRole === 'hr_admin' || nextRole === 'super_admin' || !nextRole) {
       canAct = true
       activeRole = 'hr_admin'
     }
-  } else if (req.user.role === 'super_admin') {
-    canAct = true
-    activeRole = 'super_admin'
-  } else if (req.user.role === 'admin' && nextRole === 'super_admin') {
-    canAct = true
-    activeRole = 'super_admin'
   }
   if (!canAct) throw new HttpError(403, 'This request is not currently yours to review, or it is waiting for an earlier approval stage.')
   const chainMap = await loadReviewerFilters(currentEmployee, req.user.role)
@@ -763,103 +758,64 @@ router.patch('/:id/:decision', authorize('super_admin', 'admin', 'hr_admin', 'ma
     request.workflow = workflow
     await request.save()
   } else {
-    if (isSuperAdminOverride) {
-      const actedAt = new Date()
-      if (Array.isArray(workflow.steps)) {
-        workflow.steps.forEach(step => {
-          if (step.status !== 'pending') return
-          step.status = step.role === 'super_admin' ? 'approved' : 'skipped'
-          step.actor = req.user._id
-          step.actorEmployee = currentEmployee?._id || null
-          step.comment = input.reviewNote || 'Bypassed by final Super Admin approval.'
-          step.actedAt = actedAt
-        })
+    let currentStepIndex = workflow.currentStepIndex || 0
+    const currentRole = activeRole || workflow.requiredSteps[currentStepIndex] || workflow.requiredSteps[Math.max(0, currentStepIndex - 1)]
+    if (request.dayType === 'early_leave' && currentRole === 'hr_admin' && !input.hrCompensationDecision) {
+      throw new HttpError(422, 'Please select a compensation decision for this early leave request (Paid deduction / Unpaid / Waived).')
+    }
+    if (Array.isArray(workflow.steps)) {
+      const idx = workflow.steps.findIndex(step => step.role === currentRole && step.status === 'pending')
+      if (idx >= 0) {
+        const step = workflow.steps[idx]
+        step.status = 'approved'
+        step.actor = req.user._id
+        step.actorEmployee = currentEmployee?._id || null
+        step.comment = input.reviewNote
+        step.actedAt = new Date()
       }
-      if (request.dayType === 'early_leave') {
-        const compDecision = input.hrCompensationDecision || 'unpaid'
-        request.hrCompensationDecision = compDecision
-        const daysVal = Number(request.days || 0)
-        const balBefore = Number(request.payments?.balanceBefore || 0)
-        if (compDecision === 'paid_deduction') {
-          const paidDays = Math.min(balBefore, daysVal)
-          const unpaidDays = Math.max(0, daysVal - paidDays)
-          request.payments = {
-            mode: paidDays === daysVal ? 'paid' : unpaidDays === daysVal ? 'unpaid' : 'partially_paid',
-            paidDays, unpaidDays,
-            balanceBefore: balBefore,
-            balanceAfter: balBefore - paidDays,
-          }
-        } else if (compDecision === 'waived_no_deduction') {
-          request.payments = { mode: 'paid', paidDays: 0, unpaidDays: 0, balanceBefore: balBefore, balanceAfter: balBefore }
-        } else {
-          request.payments = { mode: 'unpaid', paidDays: 0, unpaidDays: 0, balanceBefore: balBefore, balanceAfter: balBefore }
+    }
+    if (request.dayType === 'early_leave' && currentRole === 'hr_admin' && input.hrCompensationDecision) {
+      const compDecision = input.hrCompensationDecision
+      request.hrCompensationDecision = compDecision
+      const daysVal = Number(request.days || 0)
+      const balBefore = Number(request.payments?.balanceBefore || 0)
+      if (compDecision === 'paid_deduction') {
+        const paidDays = Math.min(balBefore, daysVal)
+        const unpaidDays = Math.max(0, daysVal - paidDays)
+        request.payments = {
+          mode: paidDays === daysVal ? 'paid' : unpaidDays === daysVal ? 'unpaid' : 'partially_paid',
+          paidDays, unpaidDays,
+          balanceBefore: balBefore,
+          balanceAfter: balBefore - paidDays,
         }
+      } else if (compDecision === 'waived_no_deduction') {
+        request.payments = { mode: 'paid', paidDays: 0, unpaidDays: 0, balanceBefore: balBefore, balanceAfter: balBefore }
+      } else {
+        request.payments = { mode: 'unpaid', paidDays: 0, unpaidDays: 0, balanceBefore: balBefore, balanceAfter: balBefore }
       }
+    }
+    const required = workflow.requiredSteps || []
+    let nextStepIndex = (currentRole && required.includes(currentRole))
+      ? Math.max(currentStepIndex + 1, required.findIndex(role => role === currentRole) + 1)
+      : currentStepIndex
+    // Super Admin is no longer an approval stage (Manager -> HR only). Skip any
+    // legacy super_admin step left in older requests so HR's approval is final.
+    while (nextStepIndex < required.length && required[nextStepIndex] === 'super_admin') nextStepIndex += 1
+    currentStepIndex = nextStepIndex
+    if (currentStepIndex >= required.length) {
       request.status = 'approved'
       request.reviewedBy = req.user._id
-      request.reviewedAt = actedAt
-      request.reviewNote = input.reviewNote || 'Final approval granted by Super Admin.'
-      workflow.currentStepIndex = (workflow.requiredSteps || []).length
+      request.reviewedAt = new Date()
+      request.reviewNote = input.reviewNote || request.reviewNote
       workflow.nextRole = null
-      request.workflow = workflow
-      await request.save()
-      await invalidateWeeklyAuditKeysForLeaveDates(request)
     } else {
-      let currentStepIndex = workflow.currentStepIndex || 0
-      const currentRole = activeRole || workflow.requiredSteps[currentStepIndex] || workflow.requiredSteps[Math.max(0, currentStepIndex - 1)]
-      if (request.dayType === 'early_leave' && currentRole === 'hr_admin' && !input.hrCompensationDecision) {
-        throw new HttpError(422, 'Please select a compensation decision for this early leave request (Paid deduction / Unpaid / Waived).')
-      }
-      if (Array.isArray(workflow.steps)) {
-        const idx = workflow.steps.findIndex(step => step.role === currentRole && step.status === 'pending')
-        if (idx >= 0) {
-          const step = workflow.steps[idx]
-          step.status = 'approved'
-          step.actor = req.user._id
-          step.actorEmployee = currentEmployee?._id || null
-          step.comment = input.reviewNote
-          step.actedAt = new Date()
-        }
-      }
-      if (request.dayType === 'early_leave' && currentRole === 'hr_admin' && input.hrCompensationDecision) {
-        const compDecision = input.hrCompensationDecision
-        request.hrCompensationDecision = compDecision
-        const daysVal = Number(request.days || 0)
-        const balBefore = Number(request.payments?.balanceBefore || 0)
-        if (compDecision === 'paid_deduction') {
-          const paidDays = Math.min(balBefore, daysVal)
-          const unpaidDays = Math.max(0, daysVal - paidDays)
-          request.payments = {
-            mode: paidDays === daysVal ? 'paid' : unpaidDays === daysVal ? 'unpaid' : 'partially_paid',
-            paidDays, unpaidDays,
-            balanceBefore: balBefore,
-            balanceAfter: balBefore - paidDays,
-          }
-        } else if (compDecision === 'waived_no_deduction') {
-          request.payments = { mode: 'paid', paidDays: 0, unpaidDays: 0, balanceBefore: balBefore, balanceAfter: balBefore }
-        } else {
-          request.payments = { mode: 'unpaid', paidDays: 0, unpaidDays: 0, balanceBefore: balBefore, balanceAfter: balBefore }
-        }
-      }
-      const required = workflow.requiredSteps || []
-      currentStepIndex = (currentRole && required.includes(currentRole))
-        ? Math.max(currentStepIndex + 1, required.findIndex(role => role === currentRole) + 1)
-        : currentStepIndex
-      if (currentStepIndex >= required.length) {
-        request.status = 'approved'
-        request.reviewedBy = req.user._id
-        request.reviewedAt = new Date()
-        request.reviewNote = input.reviewNote || request.reviewNote
-        workflow.nextRole = null
-      } else {
-        workflow.currentStepIndex = currentStepIndex
-        workflow.nextRole = required[currentStepIndex]
-      }
-      request.workflow = workflow
-      await request.save()
-      if (approved && request.status === 'approved') {
-        await invalidateWeeklyAuditKeysForLeaveDates(request)
-      }
+      workflow.currentStepIndex = currentStepIndex
+      workflow.nextRole = required[currentStepIndex]
+    }
+    request.workflow = workflow
+    await request.save()
+    if (approved && request.status === 'approved') {
+      await invalidateWeeklyAuditKeysForLeaveDates(request)
     }
   }
   const employee = request.employee
@@ -893,18 +849,6 @@ router.patch('/:id/:decision', authorize('super_admin', 'admin', 'hr_admin', 'ma
       message: input.reviewNote || `Your leave request for ${formatDate(request.startDate)} to ${formatDate(request.endDate)} was ${approved ? 'approved.' : 'rejected.'}`,
       employee: employee._id,
     })
-  }
-  if (approved && isSuperAdminOverride) {
-    const employeeName = `${employee?.firstName || ''} ${employee?.lastName || ''}`.trim()
-    const reviewerName = `${req.user.firstName || ''} ${req.user.lastName || ''}`.trim() || 'Super Admin'
-    const recipients = [chainMap.manager, ...(chainMap.hr || [])].filter(Boolean)
-    const uniqueRecipients = [...new Map(recipients.map(recipient => [String(recipient._id), recipient])).values()]
-    await Promise.all(uniqueRecipients.map(async recipient => {
-      await Notification.create({ recipient: recipient._id, type: 'Leave Final Approval', title: 'Leave fully approved by Super Admin', message: `${employeeName}'s leave was approved directly by ${reviewerName}. No further action is required.`, employee: employee._id })
-      if (!recipient.email) return
-      const [mailResult] = await Promise.allSettled([sendLeaveOverrideNotice({ recipient: recipient.email, recipientName: recipient.firstName || recipient.employee?.firstName || 'Reviewer', employeeName, employeeCode: employee?.employeeCode || '', leaveType: formatLeaveType(request.leaveType), startDate: formatDate(request.startDate), endDate: formatDate(request.endDate), reviewerName, reviewNote: input.reviewNote || '' })])
-      if (mailResult.status === 'rejected') console.error('Leave override notice email failed:', mailResult.reason?.message || mailResult.reason)
-    }))
   }
   if (approved && request.status === 'pending') {
     await notifyStep({ request, employeeUser, chainMap })

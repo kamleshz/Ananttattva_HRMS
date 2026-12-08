@@ -1776,7 +1776,8 @@ function LeaveDrawer({ close, saved, balance }) {
   const calendarNoticeDays = startDateObj ? Math.max(0, Math.ceil((startDateObj - today) / (1000 * 60 * 60 * 24))) : 0;
   const isLongLeave = !isEarlyLeave && workingDays >= 4;
   const longLeaveNoticeOk = !isLongLeave || calendarNoticeDays >= 10;
-  const approvalChain = useMemo(() => isEarlyLeave ? ["Manager", "HR", "Super Admin"] : (isLongLeave ? ["Manager", "HR", "Super Admin"] : ["Manager", "HR"]), [isLongLeave, isEarlyLeave]);
+  // Approval always runs Manager then HR.
+  const approvalChain = useMemo(() => ["Manager", "HR"], []);
   const paymentPreview = useMemo(() => {
     if (isEarlyLeave) return { mode: "hr_decides", paid: 0, unpaid: 0 };
     const mode = form.leaveType === "unpaid_leave" ? "unpaid" : "paid";
@@ -2037,13 +2038,11 @@ function LeaveRequestCard({ item, currentUser, onReview, onCancelLeave, onAmendL
   const reportingManagerId = item.reportingManager?._id || item.reportingManager;
   const employeeId = item.employee?._id || item.employee;
   const isAssignedManager = Boolean(currentUser?.employeeId && String(reportingManagerId) === String(currentUser.employeeId) && String(employeeId) !== String(currentUser.employeeId));
-  const isSuperAdminOverride = pending && currentUser?.role === "super_admin" && nextRole !== "super_admin";
+  // Approval runs Manager -> HR only. Super Admin / Admin are no longer stages.
   const isMyTurn = (
     pending && (
       (nextRole === "manager" && isAssignedManager) ||
-      (currentUser?.role === "hr_admin" && nextRole === "hr_admin") ||
-      currentUser?.role === "super_admin" ||
-      (currentUser?.role === "admin" && nextRole === "super_admin")
+      (currentUser?.role === "hr_admin" && (nextRole === "hr_admin" || nextRole === "super_admin"))
     )
   );
   const isEarlyLeave = item.dayType === "early_leave";
@@ -2069,9 +2068,7 @@ function LeaveRequestCard({ item, currentUser, onReview, onCancelLeave, onAmendL
   const canCancel = notFinalState && canSeeAction && okDeadline && sysOk && Boolean(onCancelLeave);
   const wd = Number(item.workingDays || item.days || 0);
   const canAmend = canCancel && Boolean(onAmendLeave) && wd > 1 && item.dayType !== 'early_leave' && item.dayType !== 'half_day';
-  const isHrReviewingEarly = isEarlyLeave && pending && (
-    (nextRole === "hr_admin" && currentUser?.role === "hr_admin" && isMyTurn) || isSuperAdminOverride
-  );
+  const isHrReviewingEarly = isEarlyLeave && pending && nextRole === "hr_admin" && currentUser?.role === "hr_admin" && isMyTurn;
   const [note, setNote] = useState("");
   const [hrComp, setHrComp] = useState(item.hrCompensationDecision || "");
   const [reviewBusy, setReviewBusy] = useState(null);
@@ -2103,7 +2100,9 @@ function LeaveRequestCard({ item, currentUser, onReview, onCancelLeave, onAmendL
   const leaveTypeLabel = item.leaveType === "paid_leave" ? "Paid leave" : item.leaveType === "unpaid_leave" ? "Unpaid leave" : capitalize(item.leaveType);
   const payments = item.payments || {};
   const workflowSteps = item.workflow?.steps || [];
-  const requiredSteps = item.workflow?.requiredSteps || [];
+  // Approval is Manager -> HR only. Super Admin is no longer a stage, so hide any
+  // legacy super_admin step still stored on older requests.
+  const requiredSteps = (item.workflow?.requiredSteps || []).filter(role => role !== "super_admin");
   const employeeName = item.employee ? `${item.employee.firstName} ${item.employee.lastName}` : "";
   const dayTypeLabel = isEarlyLeave
     ? `Early leave${item.earlyLeaveMinutes ? ` · ${Math.floor(Number(item.earlyLeaveMinutes)/60)}h ${String(Number(item.earlyLeaveMinutes)%60).padStart(2,'0')}m` : ""}`
@@ -2111,7 +2110,7 @@ function LeaveRequestCard({ item, currentUser, onReview, onCancelLeave, onAmendL
   const compLabelMap = { paid_deduction: "Paid deduction", unpaid: "Unpaid", waived_no_deduction: "Waived · No deduction" };
   return (
     <article className={`leave-request-card ${isMyTurn ? "review-ready" : ""} ${decisionFlash ? `decision-${decisionFlash}` : ""}`}>
-      {decisionFlash && <div className="decision-flash" role="status"><span>{decisionFlash === "approve" ? <Check size={20} /> : <X size={20} />}</span>{decisionFlash === "approve" ? (isSuperAdminOverride ? "Leave fully approved" : "Stage approved") : "Request rejected"}</div>}
+      {decisionFlash && <div className="decision-flash" role="status"><span>{decisionFlash === "approve" ? <Check size={20} /> : <X size={20} />}</span>{decisionFlash === "approve" ? "Stage approved" : "Request rejected"}</div>}
       <header className="leave-card-header">
         <div className="leave-card-left">
           <span className={`request-icon ${item.leaveType === "unpaid_leave" && !isEarlyLeave ? "unpaid" : ""} ${isEarlyLeave ? "early" : ""}`}>
@@ -2194,8 +2193,8 @@ function LeaveRequestCard({ item, currentUser, onReview, onCancelLeave, onAmendL
       {canReview && pending && (
         <footer className={`leave-card-actions ${isMyTurn ? "active-review" : "waiting-review"}`}>
           <div className="review-action-heading">
-            <div><strong>{isSuperAdminOverride ? "Final approval available" : isMyTurn ? "Your decision is required" : "Waiting for previous approval"}</strong><span>{isSuperAdminOverride ? "Approve to complete this request immediately. Manager and HR stages will be bypassed and notified." : isMyTurn ? "Approve to move this request to the next stage, or reject it completely." : `This becomes actionable after ${nextRole === "manager" ? "Manager" : nextRole === "hr_admin" ? "HR" : "Admin / Super Admin"} review.`}</span></div>
-            <span className={isMyTurn ? "ready-pill" : "waiting-pill"}>{isSuperAdminOverride ? "Final override" : isMyTurn ? "Ready for review" : "Locked"}</span>
+            <div><strong>{isMyTurn ? "Your decision is required" : "Waiting for previous approval"}</strong><span>{isMyTurn ? "Approve to move this request to the next stage, or reject it completely." : `This becomes actionable after ${nextRole === "manager" ? "Manager" : nextRole === "hr_admin" ? "HR" : "Admin / Super Admin"} review.`}</span></div>
+            <span className={isMyTurn ? "ready-pill" : "waiting-pill"}>{isMyTurn ? "Ready for review" : "Locked"}</span>
           </div>
           {isHrReviewingEarly && (
             <div className="hr-compensation-block" style={{marginBottom:"10px",padding:"12px",background:"var(--color-emerald-50)",border:"1px solid var(--color-emerald-200)",borderRadius:"10px"}}>
@@ -2225,7 +2224,7 @@ function LeaveRequestCard({ item, currentUser, onReview, onCancelLeave, onAmendL
               <X size={14} /> {reviewBusy === "reject" ? "Rejecting…" : "Reject request"}
             </button>
             <button className="approve-button" disabled={!isMyTurn || Boolean(reviewBusy)} onClick={() => review("approve")}>
-              <Check size={14} /> {reviewBusy === "approve" ? "Approving…" : isSuperAdminOverride ? "Approve leave fully" : "Approve & continue"}
+              <Check size={14} /> {reviewBusy === "approve" ? "Approving…" : "Approve & continue"}
             </button>
           </div>
         </footer>
