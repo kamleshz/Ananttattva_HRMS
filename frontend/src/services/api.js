@@ -216,6 +216,7 @@ export const employeeApi = {
 };
 export const leaveApi = {
   balance: () => api('/leaves/balance'),
+  exportExcel: (scope = "mine") => downloadApi(`/leaves/export?scope=${encodeURIComponent(scope)}`),
   list: async (scope = "mine") => {
     const payload = await api(`/leaves${scope === "mine" ? "" : `?scope=${scope}`}`);
     if (payload && Array.isArray(payload)) {

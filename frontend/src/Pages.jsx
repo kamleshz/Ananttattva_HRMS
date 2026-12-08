@@ -2840,6 +2840,7 @@ export function RequestsPage({ user, currentEmployeeId, onPendingCountChange }) 
     [cancelOpen, setCancelOpen] = useState(false),
     [cancelRequest, setCancelRequest] = useState(null),
     [loading, setLoading] = useState(true),
+    [exporting, setExporting] = useState(false),
     [error, setError] = useState("");
   useEffect(() => {
     let active = true;
@@ -2929,6 +2930,25 @@ export function RequestsPage({ user, currentEmployeeId, onPendingCountChange }) 
       setError(e.message);
     }
   }
+  async function exportRequests() {
+    setExporting(true);
+    setError("");
+    try {
+      const { blob, fileName } = await leaveApi.exportExcel(scope);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setExporting(false);
+    }
+  }
   return (
     <>
       <PageHeader
@@ -2938,6 +2958,11 @@ export function RequestsPage({ user, currentEmployeeId, onPendingCountChange }) 
           canReview
             ? "Review employee requests and keep work moving."
             : "Track the progress of requests you have submitted."
+        }
+        action={
+          <button type="button" className="secondary-button" disabled={exporting || loading} onClick={exportRequests}>
+            <Download size={15} /> {exporting ? "Preparing…" : "Download Excel"}
+          </button>
         }
       />
       <section className="content-card request-inbox">

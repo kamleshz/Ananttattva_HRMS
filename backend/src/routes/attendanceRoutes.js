@@ -30,6 +30,7 @@ import { getApprovedLeavesByDate, getAllLeavesByDate, getDailyAttendancePlan, ge
 import { isScheduledWorkingDay } from '../services/workingDayService.js'
 import { proratedAnnualPaidLeaves, countPaidLeaveDaysForEmployee, computeLeaveDays, financialYearRange } from '../services/leavePolicyService.js'
 import { triggerAttendanceAuditNow } from '../services/missingCheckoutService.js'
+import { buildLeaveDetailsSheet } from '../services/leaveExportService.js'
 
 const router = Router()
 router.use(authenticate)
@@ -372,11 +373,11 @@ router.get('/export', asyncHandler(async (req,res) => {
   const canExportAll = elevatedExportRoles.includes(req.user.role)
   let records
   if (canExportAll) {
-    records=await Attendance.find({date:{$gte:start,$lt:end}}).allowDiskUse(true).populate('employee','employeeCode firstName lastName officialEmail department designation shift joiningDate').sort({date:1,employee:1})
+    records=await Attendance.find({date:{$gte:start,$lt:end}}).allowDiskUse(true).populate('employee','employeeCode firstName lastName officialEmail department designation shift joiningDate employeeStatus').sort({date:1,employee:1})
     const today=startOfLocalDay(),tomorrow=new Date(today.getTime()+24*60*60*1000)
     const rosterEnd=start>=tomorrow?start:end<tomorrow?end:tomorrow
     if(['super_admin','admin','hr_admin'].includes(req.user.role)){
-      const employees=await Employee.find({employeeStatus:{$in:['active','notice_period']},$or:[{joiningDate:{$lt:rosterEnd}},{joiningDate:null},{joiningDate:{$exists:false}}]}).select('employeeCode firstName lastName officialEmail department designation shift joiningDate').allowDiskUse(true).sort({firstName:1,lastName:1}).lean()
+      const employees=await Employee.find({employeeStatus:'active',$or:[{joiningDate:{$lt:rosterEnd}},{joiningDate:null},{joiningDate:{$exists:false}}]}).select('employeeCode firstName lastName officialEmail department designation shift joiningDate employeeStatus').allowDiskUse(true).sort({firstName:1,lastName:1}).lean()
       records=buildAttendanceRoster({employees,records,start,end:rosterEnd}).sort((left,right)=>new Date(left.date)-new Date(right.date)||`${left.employee?.firstName||''} ${left.employee?.lastName||''}`.localeCompare(`${right.employee?.firstName||''} ${right.employee?.lastName||''}`))
     }
   } else {
@@ -384,12 +385,13 @@ router.get('/export', asyncHandler(async (req,res) => {
     const today=startOfLocalDay(),tomorrow=new Date(today.getTime()+24*60*60*1000)
     const rosterEnd=start>=tomorrow?start:end<tomorrow?end:tomorrow
     const [employee, ownRecords] = await Promise.all([
-      Employee.findById(req.user.employee._id).select('employeeCode firstName lastName officialEmail department designation shift joiningDate').lean(),
-      Attendance.find({employee:req.user.employee._id,date:{$gte:start,$lt:end}}).allowDiskUse(true).populate('employee','employeeCode firstName lastName officialEmail department designation shift joiningDate').sort({date:1,employee:1}),
+      Employee.findOne({_id:req.user.employee._id,employeeStatus:{$nin:['notice_period','resigned','terminated']}}).select('employeeCode firstName lastName officialEmail department designation shift joiningDate employeeStatus').lean(),
+      Attendance.find({employee:req.user.employee._id,date:{$gte:start,$lt:end}}).allowDiskUse(true).populate('employee','employeeCode firstName lastName officialEmail department designation shift joiningDate employeeStatus').sort({date:1,employee:1}),
     ])
-    if (!employee) throw new HttpError(404,'Employee profile not found')
+    if (!employee) throw new HttpError(404,'Attendance exports are unavailable for notice-period, resigned, or terminated employees')
     records=buildAttendanceRoster({employees:[employee],records:ownRecords,start,end:rosterEnd}).sort((left,right)=>new Date(left.date)-new Date(right.date))
   }
+  records=records.filter(record=>record.employee && !['notice_period','resigned','terminated'].includes(record.employee.employeeStatus))
   const reportMonth=new Intl.DateTimeFormat('en-IN',{month:'long',year:'numeric',timeZone:'Asia/Kolkata'}).format(start)
   const headers=['Employee ID','Employee Name','Department','Designation','Date','Day','Attendance Mode','Status','First Check In','Check Out','Missing Check-in','Missing Check-out','Working Hours','Hours Status','Late Minutes','Half-day Reason','Original Target (min)','Adjusted Target (min)','Full-day Leave','Half-day Leave','Leave Applied','Leave Status','Work Arrangement','Work Arrangement Status','Location','Location Verified','Face Match %','Liveness %']
   const emptyRow=Array(headers.length).fill(null)
@@ -495,7 +497,14 @@ router.get('/export', asyncHandler(async (req,res) => {
     ])
   })
   const columns=[14,22,18,20,14,13,18,16,14,14,14,14,15,14,13,24,16,16,14,14,14,18,20,16,30,18,15,15].map(width=>({width}))
-  const buffer=await writeXlsxFile(sheetData,{sheet:'Attendance Report',columns,stickyRowsCount:4,stickyColumnsCount:2,showGridLines:false,zoomScale:.82},{fontFamily:'Calibri',fontSize:10}).toBuffer()
+  const leaveEmployees = canExportAll
+    ? await Employee.find({ employeeStatus: { $nin: ['notice_period', 'resigned', 'terminated'] } }).select('employeeCode firstName lastName department employeeStatus joiningDate leavePlan probation').allowDiskUse(true).sort({ employeeCode: 1 }).lean()
+    : await Employee.find({ _id: req.user.employee._id, employeeStatus: { $nin: ['notice_period', 'resigned', 'terminated'] } }).select('employeeCode firstName lastName department employeeStatus joiningDate leavePlan probation').lean()
+  const leaveDetailsSheet = await buildLeaveDetailsSheet(leaveEmployees)
+  const buffer=await writeXlsxFile([
+    { data: sheetData, sheet: 'Attendance Report', columns, stickyRowsCount: 4, stickyColumnsCount: 2, showGridLines: false, zoomScale: .82 },
+    leaveDetailsSheet,
+  ],{fontFamily:'Calibri',fontSize:10}).toBuffer()
   const fileName=`AT_Connect_Attendance_${input.year}_${String(input.month).padStart(2,'0')}.xlsx`
   res.setHeader('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
   res.setHeader('Content-Disposition',`attachment; filename="${fileName}"`)

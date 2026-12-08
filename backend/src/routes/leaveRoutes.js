@@ -20,6 +20,9 @@ import {
 import { sendLeaveApprovalRequest, sendLeaveDecision, sendLeaveOverrideNotice } from '../services/mailService.js'
 import { organizationDateKey } from '../services/workingDayService.js'
 import { splitWeekByMonth } from '../services/attendanceCalculationService.js'
+import writeXlsxFile from 'write-excel-file/node'
+import { ATTENDANCE_REPORT_THEME, reportCell, reportHeaderRow, reportSectionRow, statusCellStyle } from '../utils/excelReportStyle.js'
+import { buildLeaveDetailsSheet } from '../services/leaveExportService.js'
 
 const router = Router()
 router.use(authenticate)
@@ -269,6 +272,98 @@ router.get('/', asyncHandler(async (req, res) => {
     .limit(200)
   await Promise.all(items.map(item => syncPendingManagerAssignment(item)))
   res.json({ success: true, data: { items, meta: { isReportingManager: Boolean(isReportingManager), directReportsCount } } })
+}))
+
+router.get('/export', asyncHandler(async (req, res) => {
+  const currentEmployee = await resolveEmployee(req)
+  const elevated = ['super_admin', 'admin', 'hr_admin', 'it_admin', 'finance_admin'].includes(req.user.role)
+  const currentEmployeeId = currentEmployee ? new mongoose.Types.ObjectId(currentEmployee._id.toString()) : null
+  const scope = req.query.scope || 'mine'
+  let filter = {}
+  if (elevated && scope === 'all') {
+    filter = {}
+  } else if (scope === 'team' && currentEmployee) {
+    const directReports = await Employee.find({ manager: currentEmployeeId, employeeStatus: { $nin: ['notice_period', 'resigned', 'terminated'] } }).distinct('_id')
+    const orClauses = [
+      { reportingManager: currentEmployeeId },
+      { 'workflow.steps': { $elemMatch: { role: 'manager', expectedActorEmployee: currentEmployeeId } } },
+    ]
+    if (directReports.length) orClauses.push({ employee: { $in: directReports } })
+    filter = { $or: orClauses }
+  } else if (req.user.role === 'hr_admin' && scope === 'approvals') {
+    filter = { $or: [{ 'workflow.nextRole': 'hr_admin', status: 'pending' }, currentEmployeeId ? { employee: currentEmployeeId } : null].filter(Boolean) }
+  } else if (['super_admin', 'admin'].includes(req.user.role) && scope === 'approvals') {
+    filter = { 'workflow.nextRole': 'super_admin', status: 'pending' }
+  } else if (currentEmployeeId) {
+    filter = { employee: currentEmployeeId }
+  } else {
+    filter = { employee: null }
+  }
+  if (req.query.status) filter.status = req.query.status
+
+  const items = await LeaveRequest.find(filter)
+    .allowDiskUse(true)
+    .populate('employee', 'firstName lastName employeeCode department employeeStatus')
+    .populate('reportingManager', 'firstName lastName employeeCode')
+    .sort({ createdAt: -1 })
+    .lean()
+  const excludedStatuses = ['notice_period', 'resigned', 'terminated']
+  const exportItems = items.filter(item => item.employee && !excludedStatuses.includes(item.employee.employeeStatus))
+  const exportableEmployeeIds = new Set(exportItems.map(item => String(item.employee._id)))
+  if (scope === 'mine' && currentEmployee?._id) exportableEmployeeIds.add(String(currentEmployee._id))
+  if (scope === 'team' && currentEmployeeId) {
+    const directReportIds = await Employee.find({ manager: currentEmployeeId, employeeStatus: { $nin: excludedStatuses } }).distinct('_id')
+    directReportIds.forEach(id => exportableEmployeeIds.add(String(id)))
+  }
+  const employees = elevated && scope === 'all'
+    ? await Employee.find({ employeeStatus: { $nin: excludedStatuses } }).select('employeeCode firstName lastName department employeeStatus joiningDate leavePlan probation').allowDiskUse(true).sort({ employeeCode: 1 }).lean()
+    : await Employee.find({ _id: { $in: [...exportableEmployeeIds] }, employeeStatus: { $nin: excludedStatuses } }).select('employeeCode firstName lastName department employeeStatus joiningDate leavePlan probation').allowDiskUse(true).sort({ employeeCode: 1 }).lean()
+
+  const headers = ['Employee ID', 'Employee Name', 'Department', 'Leave Type', 'Day Type', 'Start Date', 'End Date', 'Applied On', 'Requested Days', 'Working Days', 'Request Status', 'Next Approver', 'Paid Days', 'Unpaid Days', 'Payment Mode', 'Reason', 'Review Note']
+  const theme = ATTENDANCE_REPORT_THEME
+  const emptyRow = Array(headers.length).fill(null)
+  const generatedAt = new Date()
+  const requestData = [
+    [{ value: 'AT Connect – Leave Requests', columnSpan: headers.length, fontWeight: 'bold', fontSize: 18, textColor: '#FFFFFF', backgroundColor: theme.title, height: 34, alignVertical: 'center' }, ...emptyRow.slice(1)],
+    [{ value: `Generated ${new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' }).format(generatedAt)} · ${exportItems.length} requests · Excludes notice-period, resigned, and terminated employees`, columnSpan: headers.length, fontStyle: 'italic', fontSize: 10, textColor: theme.subtitleText, backgroundColor: theme.subtitle, height: 24, alignVertical: 'center' }, ...emptyRow.slice(1)],
+    reportSectionRow([{ label: 'EMPLOYEE', span: 3 }, { label: 'LEAVE DATES & APPLICATION', span: 5 }, { label: 'REQUEST & APPROVAL', span: 4 }, { label: 'PAYMENT & NOTES', span: 5 }], theme),
+    reportHeaderRow(headers, [3, 5, 4, 5], theme),
+  ]
+  exportItems.forEach((request, index) => {
+    const cell = (value, extra = {}) => reportCell(value, index, theme, extra)
+    const employee = request.employee
+    const manager = request.reportingManager
+      ? `${request.reportingManager.firstName || ''} ${request.reportingManager.lastName || ''}`.trim()
+      : ''
+    requestData.push([
+      cell(employee.employeeCode || '', { fontWeight: 'bold', textColor: theme.accent }),
+      cell(`${employee.firstName || ''} ${employee.lastName || ''}`.trim(), { fontWeight: 'bold' }),
+      cell(employee.department || ''),
+      cell(formatLeaveType(request.leaveType)),
+      cell(String(request.dayType || '').replaceAll('_', ' ')),
+      cell(new Date(request.startDate), { type: Date, format: 'dd-mmm-yyyy', align: 'center' }),
+      cell(new Date(request.endDate), { type: Date, format: 'dd-mmm-yyyy', align: 'center' }),
+      cell(new Date(request.createdAt), { type: Date, format: 'dd-mmm-yyyy', align: 'center' }),
+      cell(Number(request.days || 0), { type: Number, align: 'right' }),
+      cell(Number(request.workingDays || 0), { type: Number, align: 'right' }),
+      cell(String(request.status || '').replaceAll('_', ' '), statusCellStyle(request.status)),
+      cell(request.workflow?.nextRole ? String(request.workflow.nextRole).replaceAll('_', ' ') : manager),
+      cell(Number(request.payments?.paidDays || 0), { type: Number, align: 'right' }),
+      cell(Number(request.payments?.unpaidDays || 0), { type: Number, align: 'right' }),
+      cell(String(request.payments?.mode || '').replaceAll('_', ' ')),
+      cell(request.reason || ''),
+      cell(request.reviewNote || ''),
+    ])
+  })
+  const requestColumns = [16, 24, 20, 18, 16, 16, 16, 16, 16, 16, 17, 18, 14, 15, 17, 36, 32].map(width => ({ width }))
+  const leaveDetailsSheet = await buildLeaveDetailsSheet(employees, { generatedAt })
+  const buffer = await writeXlsxFile([
+    { data: requestData, sheet: 'Leave Requests', columns: requestColumns, stickyRowsCount: 4, stickyColumnsCount: 2, showGridLines: false, zoomScale: .8 },
+    leaveDetailsSheet,
+  ], { fontFamily: 'Calibri', fontSize: 10 }).toBuffer()
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+  res.setHeader('Content-Disposition', 'attachment; filename="AT_Connect_Leave_Requests.xlsx"')
+  res.send(Buffer.from(buffer))
 }))
 
 const FULL_DAY_MINUTES_LEAVE = 510
