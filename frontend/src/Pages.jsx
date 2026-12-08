@@ -74,6 +74,9 @@ const formatLeaveDuration = (value) => {
   const minutes = Math.max(0, Math.round(Number(value) || 0));
   return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
 };
+const formatDateTime = (value) => value
+  ? new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" }).format(new Date(value))
+  : "—";
 
 function addMonthsISO(dateIso, monthsToAdd) {
   if (!dateIso || !Number.isFinite(Number(monthsToAdd))) return "";
@@ -2852,6 +2855,7 @@ export function RequestsPage({ user, currentEmployeeId, onPendingCountChange }) 
     [activeTab, setActiveTab] = useState("requests"),
     [reviewSummary, setReviewSummary] = useState(null),
     [reviewUserId, setReviewUserId] = useState("all"),
+    [selectedReviewCategory, setSelectedReviewCategory] = useState(""),
     [reviewLoading, setReviewLoading] = useState(false),
     [reviewError, setReviewError] = useState("");
   useEffect(() => {
@@ -2995,6 +2999,17 @@ export function RequestsPage({ user, currentEmployeeId, onPendingCountChange }) 
     { key: "unpaid_leave", title: "Unpaid leave", unit: "days", icon: ReceiptText },
     { key: "early_leave", title: "Early leave", unit: "duration", icon: Clock3 },
   ];
+  const selectedReviewCard = reviewCards.find((card) => card.key === selectedReviewCategory);
+  const reviewDetails = selectedReviewCard
+    ? (selectedReviewEmployee ? [selectedReviewEmployee] : reviewEmployees)
+        .flatMap((employee) =>
+          (employee.requestsByCategory?.[selectedReviewCategory] || []).map((item) => ({
+            ...item,
+            employeeName: item.employeeName || employee.name,
+            employeeCode: item.employeeCode || employee.employeeCode,
+          })),
+        )
+    : [];
   return (
     <>
       <PageHeader
@@ -3048,7 +3063,7 @@ export function RequestsPage({ user, currentEmployeeId, onPendingCountChange }) 
                   <label>
                     Filter by user
                     <select value={reviewUserId} onChange={(event) => setReviewUserId(event.target.value)}>
-                      <option value="all">All users in this view</option>
+                    <option value="all">All users in this view</option>
                       {reviewEmployees.map((employee) => (
                         <option key={employee.employeeId} value={employee.employeeId}>
                           {employee.name}{employee.employeeCode ? ` · ${employee.employeeCode}` : ""}
@@ -3074,7 +3089,14 @@ export function RequestsPage({ user, currentEmployeeId, onPendingCountChange }) 
                       ? formatLeaveDuration(entry?.minutes)
                       : formatLeaveDays(entry?.days);
                     return (
-                      <article className={`leave-review-card ${key}`} key={key}>
+                      <button
+                        type="button"
+                        className={`leave-review-card ${key}${selectedReviewCategory === key ? " selected" : ""}`}
+                        key={key}
+                        onClick={() => setSelectedReviewCategory((current) => current === key ? "" : key)}
+                        aria-expanded={selectedReviewCategory === key}
+                        aria-controls="leave-review-details"
+                      >
                         <header>
                           <span className="leave-review-icon"><Icon size={18} /></span>
                           <div><h3>{title}</h3><small>{selectedReviewEmployee ? selectedReviewEmployee.employeeCode : "All visible employees"}</small></div>
@@ -3094,10 +3116,73 @@ export function RequestsPage({ user, currentEmployeeId, onPendingCountChange }) 
                         {category.rejectedRequests > 0 && (
                           <p className="leave-review-rejected">{category.rejectedRequests} rejected request{category.rejectedRequests === 1 ? "" : "s"}</p>
                         )}
-                      </article>
+                        <span className="leave-review-card-hint">{selectedReviewCategory === key ? "Hide application details" : "View application details"}</span>
+                      </button>
                     );
                   })}
                 </div>
+                {selectedReviewCard && (
+                  <section className="leave-review-details" id="leave-review-details">
+                    <div className="leave-review-details-heading">
+                      <div>
+                        <h3>{selectedReviewCard.title} applications</h3>
+                        <p>{selectedReviewEmployee ? `For ${selectedReviewEmployee.name}` : "For all visible employees"} · {reviewDetails.length} record{reviewDetails.length === 1 ? "" : "s"}</p>
+                      </div>
+                      <button type="button" className="secondary-button small" onClick={() => setSelectedReviewCategory("")}>Close details</button>
+                    </div>
+                    {reviewDetails.length === 0 ? (
+                      <StateMessage>No applications found in this category.</StateMessage>
+                    ) : (
+                      <div className="leave-review-detail-list">
+                        {reviewDetails.map((item) => (
+                          <article className="leave-review-detail" key={`${item.id}-${item.employeeCode}`}>
+                            <header>
+                              <div>
+                                <h4>{item.employeeName}{item.employeeCode ? ` · ${item.employeeCode}` : ""} — {capitalize(item.leaveType)}</h4>
+                                <p>Applied {formatDateTime(item.appliedAt)}</p>
+                              </div>
+                              <StatusBadge status={item.status} />
+                            </header>
+                            <dl className="leave-review-detail-grid">
+                              <div><dt>Leave dates</dt><dd>{formatDate(item.startDate)} – {formatDate(item.endDate)}</dd></div>
+                              <div><dt>Leave type</dt><dd>{capitalize(item.dayType)} · {item.workingDays} working day{item.workingDays === 1 ? "" : "s"} ({item.days} day{item.days === 1 ? "" : "s"} requested)</dd></div>
+                              {selectedReviewCategory !== "early_leave" && (
+                                <div><dt>Paid / unpaid split</dt><dd>{item.payments.paidDays} paid · {item.payments.unpaidDays} unpaid</dd></div>
+                              )}
+                              {selectedReviewCategory === "early_leave" && (
+                                <div><dt>Early-leave duration</dt><dd>{formatLeaveDuration(item.earlyLeaveMinutes)}</dd></div>
+                              )}
+                              <div><dt>Applied on</dt><dd>{formatDateTime(item.appliedAt)}</dd></div>
+                              <div><dt>Reason</dt><dd>{item.reason || "—"}</dd></div>
+                              {item.reviewNote && <div><dt>Review note</dt><dd>{item.reviewNote}</dd></div>}
+                              {item.conversionReason && <div><dt>Leave conversion</dt><dd>{item.conversionReason}</dd></div>}
+                              {item.hrCompensationDecision && <div><dt>Early-leave decision</dt><dd>{capitalize(item.hrCompensationDecision)}</dd></div>}
+                              {item.cancelledAt && <div><dt>Cancelled</dt><dd>{formatDateTime(item.cancelledAt)}{item.cancellationReason ? ` · ${item.cancellationReason}` : ""}</dd></div>}
+                              {item.payments.mode && selectedReviewCategory !== "early_leave" && (
+                                <div><dt>Paid-leave balance</dt><dd>{item.payments.mode} · {item.payments.balanceBefore} before · {item.payments.balanceAfter} after</dd></div>
+                              )}
+                            </dl>
+                            {item.approvalSteps.length > 0 && (
+                              <div className="leave-review-approval-history">
+                                <strong>Approval history</strong>
+                                <ol>
+                                  {item.approvalSteps.map((step, index) => (
+                                    <li key={`${step.role}-${index}`}>
+                                      <span>{capitalize(step.role)}: {capitalize(step.status)}</span>
+                                      {step.actedAt && <small>{formatDateTime(step.actedAt)}</small>}
+                                      {step.comment && <p>{step.comment}</p>}
+                                    </li>
+                                  ))}
+                                </ol>
+                              </div>
+                            )}
+                            {item.systemGenerated && <p className="leave-review-system-note">System-generated leave record</p>}
+                          </article>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                )}
                 {!reviewSummary && !reviewError && (
                   <StateMessage>No leave review data is available for this scope.</StateMessage>
                 )}

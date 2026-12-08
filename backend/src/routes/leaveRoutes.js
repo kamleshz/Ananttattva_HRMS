@@ -302,7 +302,7 @@ router.get('/review-summary', asyncHandler(async (req, res) => {
   }
 
   const requests = await LeaveRequest.find(filter)
-    .select('employee leaveType dayType days earlyLeaveMinutes status payments')
+    .select('employee leaveType dayType startDate endDate days workingDays earlyLeaveMinutes reason status createdAt reviewedAt reviewNote payments hrCompensationDecision conversionReason systemGenerated cancelledAt cancellationReason amendmentCount workflow.steps.role workflow.steps.status workflow.steps.comment workflow.steps.actedAt')
     .populate('employee', 'firstName lastName employeeCode department employeeStatus')
     .allowDiskUse(true)
     .lean()
@@ -327,6 +327,7 @@ router.get('/review-summary', asyncHandler(async (req, res) => {
     employeeCode: employee.employeeCode || '',
     name: `${employee.firstName || ''} ${employee.lastName || ''}`.trim(),
     department: employee.department || '',
+    requestsByCategory: { paid_leave: [], unpaid_leave: [], early_leave: [] },
     categories: { paid_leave: emptyCategory(), unpaid_leave: emptyCategory(), early_leave: emptyCategory() },
   }]))
 
@@ -344,9 +345,46 @@ router.get('/review-summary', asyncHandler(async (req, res) => {
     const summary = summaries.get(String(request.employee._id))
     if (!summary) continue
     const status = request.status
+    const detail = {
+      id: String(request._id),
+      employeeName: summary.name,
+      employeeCode: summary.employeeCode,
+      leaveType: request.leaveType,
+      dayType: request.dayType,
+      startDate: request.startDate,
+      endDate: request.endDate,
+      appliedAt: request.createdAt,
+      days: Number(request.days || 0),
+      workingDays: Number(request.workingDays || request.days || 0),
+      earlyLeaveMinutes: Number(request.earlyLeaveMinutes || 0),
+      reason: request.reason || '',
+      status,
+      payments: {
+        mode: request.payments?.mode || '',
+        paidDays: Number(request.payments?.paidDays || 0),
+        unpaidDays: Number(request.payments?.unpaidDays || 0),
+        balanceBefore: Number(request.payments?.balanceBefore || 0),
+        balanceAfter: Number(request.payments?.balanceAfter || 0),
+      },
+      hrCompensationDecision: request.hrCompensationDecision || '',
+      conversionReason: request.conversionReason || '',
+      systemGenerated: Boolean(request.systemGenerated),
+      reviewedAt: request.reviewedAt || null,
+      reviewNote: request.reviewNote || '',
+      cancelledAt: request.cancelledAt || null,
+      cancellationReason: request.cancellationReason || '',
+      amendmentCount: Number(request.amendmentCount || 0),
+      approvalSteps: (request.workflow?.steps || []).map(step => ({
+        role: step.role,
+        status: step.status,
+        comment: step.comment || '',
+        actedAt: step.actedAt || null,
+      })),
+    }
     if (request.dayType === 'early_leave') {
       const minutes = Number(request.earlyLeaveMinutes || 0)
       addAmount(summary.categories.early_leave, status, minutes / 510, minutes)
+      summary.requestsByCategory.early_leave.push(detail)
       continue
     }
     let paidDays = Number(request.payments?.paidDays || 0)
@@ -356,11 +394,22 @@ router.get('/review-summary', asyncHandler(async (req, res) => {
       if (['unpaid', 'unpaid_leave'].includes(request.leaveType)) unpaidDays = requestedDays
       else paidDays = requestedDays
     }
-    if (paidDays > 0) addAmount(summary.categories.paid_leave, status, paidDays)
-    if (unpaidDays > 0) addAmount(summary.categories.unpaid_leave, status, unpaidDays)
+    if (paidDays > 0) {
+      addAmount(summary.categories.paid_leave, status, paidDays)
+      summary.requestsByCategory.paid_leave.push(detail)
+    }
+    if (unpaidDays > 0) {
+      addAmount(summary.categories.unpaid_leave, status, unpaidDays)
+      summary.requestsByCategory.unpaid_leave.push(detail)
+    }
   }
 
   const employeesWithTotals = [...summaries.values()].sort((left, right) => left.name.localeCompare(right.name))
+  for (const employee of employeesWithTotals) {
+    for (const category of Object.values(employee.requestsByCategory)) {
+      category.sort((left, right) => new Date(right.appliedAt || 0) - new Date(left.appliedAt || 0))
+    }
+  }
   const totals = { paid_leave: emptyCategory(), unpaid_leave: emptyCategory(), early_leave: emptyCategory() }
   for (const employee of employeesWithTotals) {
     for (const category of Object.keys(totals)) {

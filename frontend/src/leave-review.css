@@ -5,7 +5,9 @@
 .leave-review-toolbar select{height:36px;border:1px solid var(--border);border-radius:7px;background:#fff;padding:0 10px;color:#263149;font-size:12px}
 .leave-review-toolbar p{margin:0 0 2px;color:#798394;font-size:11px;line-height:1.55;text-align:right}
 .leave-review-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
-.leave-review-card{min-width:0;border:1px solid var(--border);border-radius:10px;background:#fff;padding:16px}
+.leave-review-card{display:block;width:100%;min-width:0;border:1px solid var(--border);border-radius:10px;background:#fff;padding:16px;text-align:left;font:inherit;cursor:pointer;transition:border-color .15s,box-shadow .15s}
+.leave-review-card:hover,.leave-review-card.selected{border-color:#7bb7ad;box-shadow:0 3px 12px rgba(30,90,80,.08)}
+.leave-review-card:focus-visible{outline:3px solid rgba(0,157,119,.22);outline-offset:2px}
 .leave-review-card>header{display:flex;align-items:center;gap:10px;margin-bottom:15px}
 .leave-review-icon{width:36px;height:36px;display:grid;place-items:center;border-radius:9px;background:#e8f3f1;color:#18766e;flex:none}
 .leave-review-card.unpaid_leave .leave-review-icon{background:#f2edf5;color:#795b8b}
@@ -20,4 +22,27 @@
 .leave-review-statuses strong{font-size:15px;color:#273249}
 .leave-review-statuses small{font-size:9.5px;color:#818a99}
 .leave-review-rejected{margin:10px 0 0;color:#a04b5d;font-size:10px}
+.leave-review-card-hint{display:block;margin-top:12px;color:#18786f;font-size:10px;font-weight:650}
+.leave-review-details{border-top:1px solid var(--border);padding-top:16px}
+.leave-review-details-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.leave-review-details-heading h3{margin:0 0 4px;color:#273249;font-size:14px}
+.leave-review-details-heading p{margin:0;color:#858e9d;font-size:10px}
+.leave-review-detail-list{display:flex;flex-direction:column;gap:10px;max-height:620px;overflow:auto;padding-right:3px}
+.leave-review-detail{border:1px solid var(--border);border-radius:9px;background:#fff;padding:14px}
+.leave-review-detail>header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:12px}
+.leave-review-detail h4{margin:0 0 4px;color:#273249;font-size:12px}
+.leave-review-detail>header p{margin:0;color:#858e9d;font-size:10px}
+.leave-review-detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0}
+.leave-review-detail-grid>div{min-width:0;padding:9px;border-radius:7px;background:#f8f9fa}
+.leave-review-detail-grid dt{margin-bottom:4px;color:#7e8796;font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.25px}
+.leave-review-detail-grid dd{margin:0;color:#344057;font-size:10.5px;line-height:1.5;overflow-wrap:anywhere}
+.leave-review-approval-history{margin-top:12px;border-top:1px solid #edf0f2;padding-top:10px}
+.leave-review-approval-history>strong{font-size:10px;color:#475369}
+.leave-review-approval-history ol{display:flex;flex-direction:column;gap:7px;margin:8px 0 0;padding-left:18px}
+.leave-review-approval-history li{padding-left:2px;color:#596579;font-size:10px}
+.leave-review-approval-history li span{font-weight:650}
+.leave-review-approval-history li small{margin-left:7px;color:#8a93a1}
+.leave-review-approval-history li p{margin:4px 0 0;color:#737d8d}
+.leave-review-system-note{margin:10px 0 0;color:#858e9d;font-size:9.5px}
 @media(max-width:760px){.leave-review-cards{grid-template-columns:1fr}.leave-review-toolbar{align-items:stretch;flex-direction:column}.leave-review-toolbar label{min-width:0}.leave-review-toolbar p{text-align:left}}
+@media(max-width:560px){.leave-review-detail-grid{grid-template-columns:1fr}.leave-review-details-heading{align-items:flex-start;flex-direction:column}.leave-review-detail>header{align-items:flex-start}}
