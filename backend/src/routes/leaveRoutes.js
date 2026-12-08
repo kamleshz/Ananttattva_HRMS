@@ -274,6 +274,107 @@ router.get('/', asyncHandler(async (req, res) => {
   res.json({ success: true, data: { items, meta: { isReportingManager: Boolean(isReportingManager), directReportsCount } } })
 }))
 
+router.get('/review-summary', asyncHandler(async (req, res) => {
+  const currentEmployee = await resolveEmployee(req)
+  const elevated = ['super_admin', 'admin', 'hr_admin', 'it_admin', 'finance_admin'].includes(req.user.role)
+  const currentEmployeeId = currentEmployee ? new mongoose.Types.ObjectId(currentEmployee._id.toString()) : null
+  const scope = req.query.scope || 'mine'
+  const excludedStatuses = ['notice_period', 'resigned', 'terminated']
+  let filter = {}
+  if (elevated && scope === 'all') {
+    filter = {}
+  } else if (scope === 'team' && currentEmployee) {
+    const directReports = await Employee.find({ manager: currentEmployeeId, employeeStatus: { $nin: excludedStatuses } }).distinct('_id')
+    const clauses = [
+      { reportingManager: currentEmployeeId },
+      { 'workflow.steps': { $elemMatch: { role: 'manager', expectedActorEmployee: currentEmployeeId } } },
+    ]
+    if (directReports.length) clauses.push({ employee: { $in: directReports } })
+    filter = { $or: clauses }
+  } else if (req.user.role === 'hr_admin' && scope === 'approvals') {
+    filter = { $or: [{ 'workflow.nextRole': 'hr_admin', status: 'pending' }, currentEmployeeId ? { employee: currentEmployeeId } : null].filter(Boolean) }
+  } else if (['super_admin', 'admin'].includes(req.user.role) && scope === 'approvals') {
+    filter = { 'workflow.nextRole': 'super_admin', status: 'pending' }
+  } else if (currentEmployeeId) {
+    filter = { employee: currentEmployeeId }
+  } else {
+    filter = { employee: null }
+  }
+
+  const requests = await LeaveRequest.find(filter)
+    .select('employee leaveType dayType days earlyLeaveMinutes status payments')
+    .populate('employee', 'firstName lastName employeeCode department employeeStatus')
+    .allowDiskUse(true)
+    .lean()
+  const visibleRequests = requests.filter(request => request.employee && !excludedStatuses.includes(request.employee.employeeStatus))
+  const visibleEmployeeIds = new Set(visibleRequests.map(request => String(request.employee._id)))
+  if (scope === 'mine' && currentEmployeeId) visibleEmployeeIds.add(String(currentEmployeeId))
+  if (scope === 'team' && currentEmployeeId) {
+    const directReportIds = await Employee.find({ manager: currentEmployeeId, employeeStatus: { $nin: excludedStatuses } }).distinct('_id')
+    directReportIds.forEach(id => visibleEmployeeIds.add(String(id)))
+  }
+  const employees = elevated && scope === 'all'
+    ? await Employee.find({ employeeStatus: { $nin: excludedStatuses } }).select('firstName lastName employeeCode department employeeStatus').allowDiskUse(true).sort({ firstName: 1, lastName: 1 }).lean()
+    : await Employee.find({ _id: { $in: [...visibleEmployeeIds] }, employeeStatus: { $nin: excludedStatuses } }).select('firstName lastName employeeCode department employeeStatus').allowDiskUse(true).sort({ firstName: 1, lastName: 1 }).lean()
+
+  const emptyCategory = () => ({
+    approved: { requests: 0, days: 0, minutes: 0 },
+    pending: { requests: 0, days: 0, minutes: 0 },
+    rejectedRequests: 0,
+  })
+  const summaries = new Map(employees.map(employee => [String(employee._id), {
+    employeeId: String(employee._id),
+    employeeCode: employee.employeeCode || '',
+    name: `${employee.firstName || ''} ${employee.lastName || ''}`.trim(),
+    department: employee.department || '',
+    categories: { paid_leave: emptyCategory(), unpaid_leave: emptyCategory(), early_leave: emptyCategory() },
+  }]))
+
+  const addAmount = (bucket, status, amount, minutes = 0) => {
+    if (status === 'rejected') {
+      bucket.rejectedRequests += 1
+      return
+    }
+    if (!['approved', 'pending'].includes(status)) return
+    bucket[status].requests += 1
+    bucket[status].days += amount
+    bucket[status].minutes += minutes
+  }
+  for (const request of visibleRequests) {
+    const summary = summaries.get(String(request.employee._id))
+    if (!summary) continue
+    const status = request.status
+    if (request.dayType === 'early_leave') {
+      const minutes = Number(request.earlyLeaveMinutes || 0)
+      addAmount(summary.categories.early_leave, status, minutes / 510, minutes)
+      continue
+    }
+    let paidDays = Number(request.payments?.paidDays || 0)
+    let unpaidDays = Number(request.payments?.unpaidDays || 0)
+    if (paidDays === 0 && unpaidDays === 0 && !['early_leave'].includes(request.dayType)) {
+      const requestedDays = Number(request.days || 0)
+      if (['unpaid', 'unpaid_leave'].includes(request.leaveType)) unpaidDays = requestedDays
+      else paidDays = requestedDays
+    }
+    if (paidDays > 0) addAmount(summary.categories.paid_leave, status, paidDays)
+    if (unpaidDays > 0) addAmount(summary.categories.unpaid_leave, status, unpaidDays)
+  }
+
+  const employeesWithTotals = [...summaries.values()].sort((left, right) => left.name.localeCompare(right.name))
+  const totals = { paid_leave: emptyCategory(), unpaid_leave: emptyCategory(), early_leave: emptyCategory() }
+  for (const employee of employeesWithTotals) {
+    for (const category of Object.keys(totals)) {
+      for (const status of ['approved', 'pending']) {
+        totals[category][status].requests += employee.categories[category][status].requests
+        totals[category][status].days += employee.categories[category][status].days
+        totals[category][status].minutes += employee.categories[category][status].minutes
+      }
+      totals[category].rejectedRequests += employee.categories[category].rejectedRequests
+    }
+  }
+  res.json({ success: true, data: { employees: employeesWithTotals, totals } })
+}))
+
 router.get('/export', asyncHandler(async (req, res) => {
   const currentEmployee = await resolveEmployee(req)
   const elevated = ['super_admin', 'admin', 'hr_admin', 'it_admin', 'finance_admin'].includes(req.user.role)

@@ -1,0 +1,23 @@
+.leave-review-tabs{margin-top:2px}
+.leave-review-panel{display:flex;flex-direction:column;gap:16px}
+.leave-review-toolbar{display:flex;align-items:flex-end;justify-content:space-between;gap:16px}
+.leave-review-toolbar label{display:flex;flex-direction:column;gap:6px;min-width:min(320px,100%);font-size:11px;font-weight:700;color:#536074}
+.leave-review-toolbar select{height:36px;border:1px solid var(--border);border-radius:7px;background:#fff;padding:0 10px;color:#263149;font-size:12px}
+.leave-review-toolbar p{margin:0 0 2px;color:#798394;font-size:11px;line-height:1.55;text-align:right}
+.leave-review-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.leave-review-card{min-width:0;border:1px solid var(--border);border-radius:10px;background:#fff;padding:16px}
+.leave-review-card>header{display:flex;align-items:center;gap:10px;margin-bottom:15px}
+.leave-review-icon{width:36px;height:36px;display:grid;place-items:center;border-radius:9px;background:#e8f3f1;color:#18766e;flex:none}
+.leave-review-card.unpaid_leave .leave-review-icon{background:#f2edf5;color:#795b8b}
+.leave-review-card.early_leave .leave-review-icon{background:#fff3df;color:#a16a19}
+.leave-review-card h3{margin:0 0 3px;color:#273249;font-size:13px}
+.leave-review-card header small{color:#858e9d;font-size:10px}
+.leave-review-statuses{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.leave-review-statuses>div{display:flex;flex-direction:column;gap:5px;padding:10px;border-radius:8px}
+.leave-review-statuses>div.approved{background:#eef8f1}
+.leave-review-statuses>div.pending{background:#fff7e8}
+.leave-review-statuses span{font-size:10px;font-weight:700;color:#687386}
+.leave-review-statuses strong{font-size:15px;color:#273249}
+.leave-review-statuses small{font-size:9.5px;color:#818a99}
+.leave-review-rejected{margin:10px 0 0;color:#a04b5d;font-size:10px}
+@media(max-width:760px){.leave-review-cards{grid-template-columns:1fr}.leave-review-toolbar{align-items:stretch;flex-direction:column}.leave-review-toolbar label{min-width:0}.leave-review-toolbar p{text-align:left}}

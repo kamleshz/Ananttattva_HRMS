@@ -49,6 +49,7 @@ import {
 } from "./services/api.js";
 import BiometricEnrollment from "./BiometricEnrollment.jsx";
 import "./allowance-policy.css";
+import "./leave-review.css";
 
 const formatDate = (value) =>
   new Intl.DateTimeFormat("en-IN", {
@@ -67,6 +68,12 @@ const capitalize = (value) =>
   String(value || "")
     .replaceAll("_", " ")
     .replace(/\b\w/g, (character) => character.toUpperCase());
+const formatLeaveDays = (value) =>
+  `${Number(value || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })} days`;
+const formatLeaveDuration = (value) => {
+  const minutes = Math.max(0, Math.round(Number(value) || 0));
+  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
+};
 
 function addMonthsISO(dateIso, monthsToAdd) {
   if (!dateIso || !Number.isFinite(Number(monthsToAdd))) return "";
@@ -2841,7 +2848,12 @@ export function RequestsPage({ user, currentEmployeeId, onPendingCountChange }) 
     [cancelRequest, setCancelRequest] = useState(null),
     [loading, setLoading] = useState(true),
     [exporting, setExporting] = useState(false),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [activeTab, setActiveTab] = useState("requests"),
+    [reviewSummary, setReviewSummary] = useState(null),
+    [reviewUserId, setReviewUserId] = useState("all"),
+    [reviewLoading, setReviewLoading] = useState(false),
+    [reviewError, setReviewError] = useState("");
   useEffect(() => {
     let active = true;
     let cancelled = false;
@@ -2896,6 +2908,30 @@ export function RequestsPage({ user, currentEmployeeId, onPendingCountChange }) 
     return () => { active = false; cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scope]);
+  useEffect(() => {
+    if (activeTab !== "review") return undefined;
+    let active = true;
+    setReviewLoading(true);
+    setReviewError("");
+    leaveApi.reviewSummary(scope)
+      .then((summary) => {
+        if (!active) return;
+        const employees = Array.isArray(summary?.employees) ? summary.employees : [];
+        setReviewSummary({ ...summary, employees });
+        setReviewUserId((current) =>
+          current === "all" || employees.some((employee) => employee.employeeId === current)
+            ? current
+            : "all",
+        );
+      })
+      .catch((e) => {
+        if (active) setReviewError(e.message);
+      })
+      .finally(() => {
+        if (active) setReviewLoading(false);
+      });
+    return () => { active = false; };
+  }, [activeTab, scope]);
   async function review(id, decision, note = "", extra = {}) {
     try {
       const updated = await leaveApi.review(id, decision, note, extra);
@@ -2949,6 +2985,16 @@ export function RequestsPage({ user, currentEmployeeId, onPendingCountChange }) 
       setExporting(false);
     }
   }
+  const reviewEmployees = reviewSummary?.employees || [];
+  const selectedReviewEmployee = reviewUserId === "all"
+    ? null
+    : reviewEmployees.find((employee) => employee.employeeId === reviewUserId) || null;
+  const displayedLeaveCategories = selectedReviewEmployee?.categories || reviewSummary?.totals || {};
+  const reviewCards = [
+    { key: "paid_leave", title: "Paid leave", unit: "days", icon: CalendarDays },
+    { key: "unpaid_leave", title: "Unpaid leave", unit: "days", icon: ReceiptText },
+    { key: "early_leave", title: "Early leave", unit: "duration", icon: Clock3 },
+  ];
   return (
     <>
       <PageHeader
@@ -2967,23 +3013,96 @@ export function RequestsPage({ user, currentEmployeeId, onPendingCountChange }) 
       />
       <section className="content-card request-inbox">
         {error && <StateMessage error>{error}</StateMessage>}
-        {loading ? (
-          <StateMessage>Loading inbox…</StateMessage>
-        ) : requests.length === 0 ? (
-          <StateMessage>
-            You’re all caught up. There are no requests to show.
-          </StateMessage>
+        <div className="request-tabs leave-review-tabs" role="tablist" aria-label="Request views">
+          <button type="button" role="tab" aria-selected={activeTab === "requests"} className={activeTab === "requests" ? "active" : ""} onClick={() => setActiveTab("requests")}>Requests</button>
+          <button type="button" role="tab" aria-selected={activeTab === "review"} className={activeTab === "review" ? "active" : ""} onClick={() => setActiveTab("review")}>Review</button>
+        </div>
+        {activeTab === "requests" ? (
+          loading ? (
+            <StateMessage>Loading inbox…</StateMessage>
+          ) : requests.length === 0 ? (
+            <StateMessage>
+              You’re all caught up. There are no requests to show.
+            </StateMessage>
+          ) : (
+            <div className="request-list leave-cards-list">
+              {requests.map((item) => (
+                <LeaveRequestCard
+                  key={item._id}
+                  item={item}
+                  currentUser={{ ...user, employeeId: currentEmployeeId }}
+                  onReview={review}
+                  onCancelLeave={handleOpenCancel}
+                />
+              ))}
+            </div>
+          )
         ) : (
-          <div className="request-list leave-cards-list">
-            {requests.map((item) => (
-              <LeaveRequestCard
-                key={item._id}
-                item={item}
-                currentUser={{ ...user, employeeId: currentEmployeeId }}
-                onReview={review}
-                onCancelLeave={handleOpenCancel}
-              />
-            ))}
+          <div className="leave-review-panel">
+            {reviewError && <StateMessage error>{reviewError}</StateMessage>}
+            {reviewLoading ? (
+              <StateMessage>Loading leave review…</StateMessage>
+            ) : (
+              <>
+                <div className="leave-review-toolbar">
+                  <label>
+                    Filter by user
+                    <select value={reviewUserId} onChange={(event) => setReviewUserId(event.target.value)}>
+                      <option value="all">All users in this view</option>
+                      {reviewEmployees.map((employee) => (
+                        <option key={employee.employeeId} value={employee.employeeId}>
+                          {employee.name}{employee.employeeCode ? ` · ${employee.employeeCode}` : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <p>
+                    {selectedReviewEmployee
+                      ? `Leave totals for ${selectedReviewEmployee.name}.`
+                      : "Totals for employees visible in the current Requests scope."}
+                    {" "}Approved amounts are taken; pending amounts are awaiting approval.
+                  </p>
+                </div>
+                <div className="leave-review-cards">
+                  {reviewCards.map(({ key, title, unit, icon: Icon }) => {
+                    const category = displayedLeaveCategories[key] || {
+                      approved: { requests: 0, days: 0, minutes: 0 },
+                      pending: { requests: 0, days: 0, minutes: 0 },
+                      rejectedRequests: 0,
+                    };
+                    const amount = (entry) => unit === "duration"
+                      ? formatLeaveDuration(entry?.minutes)
+                      : formatLeaveDays(entry?.days);
+                    return (
+                      <article className={`leave-review-card ${key}`} key={key}>
+                        <header>
+                          <span className="leave-review-icon"><Icon size={18} /></span>
+                          <div><h3>{title}</h3><small>{selectedReviewEmployee ? selectedReviewEmployee.employeeCode : "All visible employees"}</small></div>
+                        </header>
+                        <div className="leave-review-statuses">
+                          <div className="approved">
+                            <span>Approved</span>
+                            <strong>{amount(category.approved)}</strong>
+                            <small>{category.approved?.requests || 0} requests</small>
+                          </div>
+                          <div className="pending">
+                            <span>Pending</span>
+                            <strong>{amount(category.pending)}</strong>
+                            <small>{category.pending?.requests || 0} requests</small>
+                          </div>
+                        </div>
+                        {category.rejectedRequests > 0 && (
+                          <p className="leave-review-rejected">{category.rejectedRequests} rejected request{category.rejectedRequests === 1 ? "" : "s"}</p>
+                        )}
+                      </article>
+                    );
+                  })}
+                </div>
+                {!reviewSummary && !reviewError && (
+                  <StateMessage>No leave review data is available for this scope.</StateMessage>
+                )}
+              </>
+            )}
           </div>
         )}
       </section>
