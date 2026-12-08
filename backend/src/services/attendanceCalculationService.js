@@ -54,11 +54,11 @@ export async function getOrganizationHolidayKeys(yearRange) {
   return result
 }
 
-export async function getApprovedLeavesByDate(employeeId, startDate, endDate) {
+async function getLeavesByStatusByDate(employeeId, startDate, endDate, statuses) {
   const result = new Map()
   const leaves = await LeaveRequest.find({
     employee: employeeId,
-    status: 'approved',
+    status: { $in: statuses },
     startDate: { $lte: endOfLocalDay(endDate) },
     endDate: { $gte: startOfLocalDay(startDate) },
   }).lean()
@@ -82,6 +82,14 @@ export async function getApprovedLeavesByDate(employeeId, startDate, endDate) {
   }
 
   return result
+}
+
+export async function getApprovedLeavesByDate(employeeId, startDate, endDate) {
+  return getLeavesByStatusByDate(employeeId, startDate, endDate, ['approved'])
+}
+
+export async function getPendingLeavesByDate(employeeId, startDate, endDate) {
+  return getLeavesByStatusByDate(employeeId, startDate, endDate, ['pending'])
 }
 
 export async function getAttendanceRecordsMap(employeeId, startDate, endDate) {
