@@ -242,7 +242,7 @@ router.get('/', asyncHandler(async (req, res) => {
   // This avoids missed rows when dashboard/user flags are stale (e.g. manager was
   // just assigned & login session has cached user object without flag).
   const canUseTeamScope = true
-  if (elevated && scope === 'all') {
+  if (elevated && (scope === 'all' || req.user.role === 'hr_admin')) {
     filter = {}
   } else if (canUseTeamScope && scope === 'team' && currentEmployee) {
     const managerId = currentEmployeeId
@@ -281,7 +281,7 @@ router.get('/review-summary', asyncHandler(async (req, res) => {
   const scope = req.query.scope || 'mine'
   const excludedStatuses = ['notice_period', 'resigned', 'terminated']
   let filter = {}
-  if (elevated && scope === 'all') {
+  if (elevated && (scope === 'all' || req.user.role === 'hr_admin')) {
     filter = {}
   } else if (scope === 'team' && currentEmployee) {
     const directReports = await Employee.find({ manager: currentEmployeeId, employeeStatus: { $nin: excludedStatuses } }).distinct('_id')
@@ -430,7 +430,7 @@ router.get('/export', asyncHandler(async (req, res) => {
   const currentEmployeeId = currentEmployee ? new mongoose.Types.ObjectId(currentEmployee._id.toString()) : null
   const scope = req.query.scope || 'mine'
   let filter = {}
-  if (elevated && scope === 'all') {
+  if (elevated && (scope === 'all' || req.user.role === 'hr_admin')) {
     filter = {}
   } else if (scope === 'team' && currentEmployee) {
     const directReports = await Employee.find({ manager: currentEmployeeId, employeeStatus: { $nin: ['notice_period', 'resigned', 'terminated'] } }).distinct('_id')
