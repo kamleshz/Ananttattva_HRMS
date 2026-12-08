@@ -107,8 +107,12 @@ class BiometricService:
             raise AppError(422, "Complete every liveness step in the displayed order", [{"code": "LIVENESS_FAILED"}])
         return challenge
 
-    async def _analyze(self, photo: str, *, require_liveness: bool = False) -> FaceAnalysis:
-        return await asyncio.to_thread(self.manager.get().analyze, photo, require_liveness=require_liveness)
+    async def _analyze(
+        self, photo: str, *, require_liveness: bool = False, strict_quality: bool = True
+    ) -> FaceAnalysis:
+        return await asyncio.to_thread(
+            self.manager.get().analyze, photo, require_liveness=require_liveness, strict_quality=strict_quality
+        )
 
     @staticmethod
     def _aggregate(analyses: list[FaceAnalysis]) -> Any:
@@ -307,7 +311,7 @@ class BiometricService:
             )
             raise AppError(409, "SFace enrollment is required before face attendance can be used", [{"code": code}])
         try:
-            analysis = await self._analyze(payload.proof_image, require_liveness=True)
+            analysis = await self._analyze(payload.proof_image, require_liveness=True, strict_quality=False)
             location = await self._assess_location(
                 challenge["employeeId"], challenge["attendanceMode"], payload.location
             )
@@ -398,7 +402,7 @@ class BiometricService:
                 metadata={
                     "engine": self.settings.face_engine,
                     "modelVersion": self.settings.face_model_version,
-                    "qualityPassed": True,
+                    "qualityPassed": analysis.quality.passed,
                     "qualityScore": analysis.quality.score,
                     "similarity": round(similarity, 4),
                     "threshold": self.settings.face_match_threshold,

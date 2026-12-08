@@ -36,7 +36,9 @@ class FaceAnalysis:
 
 
 class FaceVerificationEngine(Protocol):
-    def analyze(self, image_data: str | bytes, *, require_liveness: bool = False) -> FaceAnalysis: ...
+    def analyze(
+        self, image_data: str | bytes, *, require_liveness: bool = False, strict_quality: bool = True
+    ) -> FaceAnalysis: ...
     def compare_embeddings(self, left: np.ndarray, right: np.ndarray) -> float: ...
 
 
@@ -136,7 +138,9 @@ class YuNetSFaceEngine:
             else image
         )
 
-    def analyze(self, image_data: str | bytes, *, require_liveness: bool = False) -> FaceAnalysis:
+    def analyze(
+        self, image_data: str | bytes, *, require_liveness: bool = False, strict_quality: bool = True
+    ) -> FaceAnalysis:
         image = self.decode_image(image_data)
         height, width = image.shape[:2]
         if width < 320 or height < 240:
@@ -172,10 +176,22 @@ class YuNetSFaceEngine:
             face_ratio,
         )
         if not quality.passed:
-            raise AppError(
-                422,
-                "Lighting or image sharpness is too low. Retake the photo.",
-                [{"code": "IMAGE_QUALITY_LOW", "qualityScore": score}],
+            if strict_quality:
+                raise AppError(
+                    422,
+                    "Lighting or image sharpness is too low. Retake the photo.",
+                    [{"code": "IMAGE_QUALITY_LOW", "qualityScore": score}],
+                )
+            # Non-strict path (attendance verify): the photo was already captured and
+            # liveness passed. Let the face matcher decide; low quality only degrades
+            # match confidence, which FACE_MATCH_FAILED handles downstream.
+            logger.warning(
+                "Face quality below threshold but allowing verify (strict_quality=False): "
+                "score=%.4f brightness=%.1f blur=%.1f ratio=%.4f",
+                score,
+                brightness,
+                blur,
+                face_ratio,
             )
         anti_passed = anti_confidence = None
         if require_liveness:
