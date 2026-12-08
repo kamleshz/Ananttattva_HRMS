@@ -26,7 +26,7 @@ import { buildAttendanceRoster } from '../services/attendanceRosterService.js'
 import { ScheduledEmail } from '../models/ScheduledEmail.js'
 import { LeaveRequest } from '../models/LeaveRequest.js'
 import { getAttendancePolicy } from '../services/attendancePolicyService.js'
-import { getApprovedLeavesByDate, getPendingLeavesByDate, getDailyAttendancePlan, getOrganizationHolidayKeys } from '../services/attendanceCalculationService.js'
+import { getApprovedLeavesByDate, getAllLeavesByDate, getDailyAttendancePlan, getOrganizationHolidayKeys } from '../services/attendanceCalculationService.js'
 import { isScheduledWorkingDay } from '../services/workingDayService.js'
 import { proratedAnnualPaidLeaves, countPaidLeaveDaysForEmployee, computeLeaveDays, financialYearRange } from '../services/leavePolicyService.js'
 import { triggerAttendanceAuditNow } from '../services/missingCheckoutService.js'
@@ -391,14 +391,14 @@ router.get('/export', asyncHandler(async (req,res) => {
     records=buildAttendanceRoster({employees:[employee],records:ownRecords,start,end:rosterEnd}).sort((left,right)=>new Date(left.date)-new Date(right.date))
   }
   const reportMonth=new Intl.DateTimeFormat('en-IN',{month:'long',year:'numeric',timeZone:'Asia/Kolkata'}).format(start)
-  const headers=['Employee ID','Employee Name','Department','Designation','Date','Day','Attendance Mode','Status','First Check In','Check Out','Missing Check-in','Missing Check-out','Working Hours','Hours Status','Late Minutes','Half-day Reason','Original Target (min)','Adjusted Target (min)','Full-day Leave','Half-day Leave','Pending Leave','Location','Location Verified','Face Match %','Liveness %']
+  const headers=['Employee ID','Employee Name','Department','Designation','Date','Day','Attendance Mode','Status','First Check In','Check Out','Missing Check-in','Missing Check-out','Working Hours','Hours Status','Late Minutes','Half-day Reason','Original Target (min)','Adjusted Target (min)','Full-day Leave','Half-day Leave','Leave Applied','Leave Status','Work Arrangement','Work Arrangement Status','Location','Location Verified','Face Match %','Liveness %']
   const emptyRow=Array(headers.length).fill(null)
   const theme=ATTENDANCE_REPORT_THEME
   const sheetData=[
     [{value:`AT Connect – Attendance Report – ${reportMonth}`,columnSpan:headers.length,fontWeight:'bold',fontSize:18,textColor:'#FFFFFF',backgroundColor:theme.title,height:34,alignVertical:'center'},...emptyRow.slice(1)],
     [{value:`Generated ${new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'}).format(new Date())} · ${records.length} records · Times shown in IST`,columnSpan:headers.length,fontStyle:'italic',fontSize:10,textColor:theme.subtitleText,backgroundColor:theme.subtitle,height:24,alignVertical:'center'},...emptyRow.slice(1)],
-    reportSectionRow([{label:'EMPLOYEE DETAILS',span:4},{label:'ATTENDANCE & WORK HOURS',span:12},{label:'LEAVE & ADJUSTMENTS',span:5},{label:'VERIFICATION',span:4}],theme),
-    reportHeaderRow(headers,[4,12,5,4],theme),
+    reportSectionRow([{label:'EMPLOYEE DETAILS',span:4},{label:'ATTENDANCE & WORK HOURS',span:12},{label:'LEAVE & WORK ARRANGEMENT',span:8},{label:'VERIFICATION',span:4}],theme),
+    reportHeaderRow(headers,[4,12,8,4],theme),
   ]
   const policy = await getAttendancePolicy()
   const FULL_DAY_MINUTES = policy.fullDayWorkingMinutes
@@ -407,22 +407,47 @@ router.get('/export', asyncHandler(async (req,res) => {
   const holidayMap = await getOrganizationHolidayKeys([yearNum, yearNum])
   const holidaysSet = holidayMap.get(yearNum) || new Set()
   const employeeIds = [...new Set(records.map(r => String(r.employee?._id || r.employee)).filter(Boolean))]
-  const allLeavesByEmployee = new Map()
+  const approvedLeavesByEmployee = new Map()
   for (const empId of employeeIds) {
     try {
       const leavesMap = await getApprovedLeavesByDate(empId, start, new Date(end.getTime() - 1))
+      approvedLeavesByEmployee.set(empId, leavesMap)
+    } catch (_) {
+      approvedLeavesByEmployee.set(empId, new Map())
+    }
+  }
+  // All leave applications (any status) so the report shows whether leave was applied and its status.
+  const allLeavesByEmployee = new Map()
+  for (const empId of employeeIds) {
+    try {
+      const leavesMap = await getAllLeavesByDate(empId, start, new Date(end.getTime() - 1))
       allLeavesByEmployee.set(empId, leavesMap)
     } catch (_) {
       allLeavesByEmployee.set(empId, new Map())
     }
   }
-  const pendingLeavesByEmployee = new Map()
-  for (const empId of employeeIds) {
-    try {
-      const pendingMap = await getPendingLeavesByDate(empId, start, new Date(end.getTime() - 1))
-      pendingLeavesByEmployee.set(empId, pendingMap)
-    } catch (_) {
-      pendingLeavesByEmployee.set(empId, new Map())
+  // Work arrangements (WFH / Client Location / Field Visit) for the month, per employee per date.
+  const arrangements = await WorkArrangementRequest.find({
+    employee: { $in: employeeIds },
+    startDate: { $lte: new Date(end.getTime() - 1) },
+    endDate: { $gte: start },
+  })
+    .select('employee type startDate endDate status')
+    .lean()
+  const arrangementsByEmployee = new Map()
+  for (const arr of arrangements) {
+    const empKey = String(arr.employee)
+    if (!arrangementsByEmployee.has(empKey)) arrangementsByEmployee.set(empKey, new Map())
+    const dayStart = startOfLocalDay(arr.startDate)
+    const dayEnd = endOfLocalDay(arr.endDate)
+    const DAY = 86_400_000
+    for (let cursor = new Date(dayStart); cursor <= dayEnd; cursor = new Date(cursor.getTime() + DAY)) {
+      const key = organizationDateKey(cursor)
+      const existing = arrangementsByEmployee.get(empKey).get(key)
+      // Prefer approved arrangements over pending for the displayed row.
+      if (!existing || (existing.status !== 'approved' && arr.status === 'approved')) {
+        arrangementsByEmployee.get(empKey).set(key, { type: arr.type, status: arr.status })
+      }
     }
   }
   records.forEach((record,index)=>{
@@ -435,13 +460,24 @@ router.get('/export', asyncHandler(async (req,res) => {
     const originalTarget = isWorkingDay ? FULL_DAY_MINUTES : 0
     const adjustedTarget = Number(record.expectedWorkingMinutes != null ? record.expectedWorkingMinutes : originalTarget)
     const empIdKey = String(employee._id || record.employee)
-    const leavesForDate = allLeavesByEmployee.get(empIdKey)?.get(dateKey) || { fullDayLeaves: [], halfDayLeaves: [] }
+    const leavesForDate = approvedLeavesByEmployee.get(empIdKey)?.get(dateKey) || { fullDayLeaves: [], halfDayLeaves: [] }
     const fullDayLeave = Array.isArray(leavesForDate.fullDayLeaves) && leavesForDate.fullDayLeaves.length > 0 ? 'Yes' : 'No'
     const halfDayLeave = fullDayLeave === 'Yes' ? 'No' : (Array.isArray(leavesForDate.halfDayLeaves) && leavesForDate.halfDayLeaves.length > 0 ? 'Yes' : 'No')
-    const pendingForDate = pendingLeavesByEmployee.get(empIdKey)?.get(dateKey) || { fullDayLeaves: [], halfDayLeaves: [] }
-    const hasPendingFull = Array.isArray(pendingForDate.fullDayLeaves) && pendingForDate.fullDayLeaves.length > 0
-    const hasPendingHalf = Array.isArray(pendingForDate.halfDayLeaves) && pendingForDate.halfDayLeaves.length > 0
-    const pendingLeave = hasPendingFull && hasPendingHalf ? 'Full + Half day' : hasPendingFull ? 'Full day' : hasPendingHalf ? 'Half day' : 'No'
+    // Leave applied + status (covers approved / pending / rejected / cancelled)
+    const appliedLeave = allLeavesByEmployee.get(empIdKey)?.get(dateKey)
+    const leaveApplied = appliedLeave ? 'Yes' : 'No'
+    const leaveStatus = appliedLeave
+      ? { full_day: 'Full day', half_day: 'Half day', early_leave: 'Early leave' }[appliedLeave.dayType] || appliedLeave.dayType
+      : '—'
+    const leaveStatusLabel = appliedLeave
+      ? `${leaveStatus} · ${appliedLeave.status.charAt(0).toUpperCase() + appliedLeave.status.slice(1)}`
+      : '—'
+    // Work arrangement (WFH / Client Location / Field Visit) + status
+    const arrangement = arrangementsByEmployee.get(empIdKey)?.get(dateKey)
+    const arrangementLabel = arrangement
+      ? { wfh: 'Work From Home', client_location: 'Client Location', field_visit: 'Field Visit' }[arrangement.type] || arrangement.type
+      : '—'
+    const arrangementStatus = arrangement ? arrangement.status.charAt(0).toUpperCase() + arrangement.status.slice(1) : '—'
     const workedMinutes = Number(record.workingMinutes || 0)
     let hoursStatus = '—'
     if (isWorkingDay && adjustedTarget > 0) {
@@ -454,11 +490,11 @@ router.get('/export', asyncHandler(async (req,res) => {
       cell(employee.employeeCode||'',{fontWeight:'bold',textColor:theme.accent}),cell(`${employee.firstName||''} ${employee.lastName||''}`.trim(),{fontWeight:'bold'}),cell(employee.department||''),cell(employee.designation||''),cell(organizationExcelDate(record.date),{type:Date,format:'dd-mmm-yyyy',align:'center'}),
       cell(new Intl.DateTimeFormat('en-IN',{weekday:'long',timeZone:'Asia/Kolkata'}).format(record.date),{align:'center'}),cell(modeLabel,{backgroundColor:'#E8F1FA',textColor:'#315F91',fontWeight:'bold',align:'center'}),cell(statusLabel,statusCellStyle(record.status)),
       record.checkIn?.time?cell(organizationExcelDate(record.checkIn.time),{type:Date,format:'hh:mm AM/PM',align:'center',fontWeight:'bold'}):cell('',{align:'center'}),record.checkOut?.time?cell(organizationExcelDate(record.checkOut.time),{type:Date,format:'hh:mm AM/PM',align:'center'}):cell('',{align:'center'}),cell(missingCheckIn,{align:'center',...(missingCheckIn==='Yes'?{backgroundColor:'#FBE1E5',textColor:'#96394B',fontWeight:'bold'}:{})}),cell(missingCheckOut,{align:'center',...(missingCheckOut==='Yes'?{backgroundColor:'#FFF0CC',textColor:'#865D13',fontWeight:'bold'}:{})}),cell(Number(((record.workingMinutes||0)/60).toFixed(2)),{type:Number,format:'0.00',align:'right',fontWeight:'bold'}),cell(hoursStatus,{align:'center',fontWeight:'bold',...(hoursStatus==='Completed'?{backgroundColor:'#E8F5E9',textColor:'#2E7D32'}:hoursStatus==='Short'?{backgroundColor:'#FBE1E5',textColor:'#96394B'}:hoursStatus==='Not marked'?{backgroundColor:'#FFF0CC',textColor:'#865D13'}:{})}),cell(record.lateMinutes||0,{type:Number,align:'right',...(record.lateMinutes?{backgroundColor:'#FFF0CC',textColor:'#865D13',fontWeight:'bold'}:{})}),cell(record.halfDayReason||''),
-      cell(originalTarget,{type:Number,align:'right'}),cell(adjustedTarget,{type:Number,align:'right'}),cell(fullDayLeave,{align:'center',...(fullDayLeave==='Yes'?{backgroundColor:'#E8F5E9',textColor:'#2E7D32',fontWeight:'bold'}:{})}),cell(halfDayLeave,{align:'center',...(halfDayLeave==='Yes'?{backgroundColor:'#FFF3E0',textColor:'#E65100',fontWeight:'bold'}:{})}),cell(pendingLeave,{align:'center',...(pendingLeave!=='No'?{backgroundColor:'#FFF3E0',textColor:'#E65100',fontWeight:'bold'}:{})}),
+      cell(originalTarget,{type:Number,align:'right'}),cell(adjustedTarget,{type:Number,align:'right'}),cell(fullDayLeave,{align:'center',...(fullDayLeave==='Yes'?{backgroundColor:'#E8F5E9',textColor:'#2E7D32',fontWeight:'bold'}:{})}),cell(halfDayLeave,{align:'center',...(halfDayLeave==='Yes'?{backgroundColor:'#FFF3E0',textColor:'#E65100',fontWeight:'bold'}:{})}),cell(leaveApplied,{align:'center',...(leaveApplied==='Yes'?{backgroundColor:'#E3F2FD',textColor:'#1565C0',fontWeight:'bold'}:{})}),cell(leaveStatusLabel,{align:'center',...(leaveStatusLabel!=='—'?{backgroundColor:'#F3E5F5',textColor:'#6A1B9A'}:{})}),cell(arrangementLabel,{align:'center',...(arrangementLabel!=='—'?{backgroundColor:'#E0F7FA',textColor:'#00695C',fontWeight:'bold'}:{})}),cell(arrangementStatus,{align:'center',...(arrangementStatus==='Approved'?{backgroundColor:'#E8F5E9',textColor:'#2E7D32'}:arrangementStatus==='Pending'?{backgroundColor:'#FFF0CC',textColor:'#865D13'}:arrangementStatus==='Rejected'?{backgroundColor:'#FBE1E5',textColor:'#96394B'}:{})}),
       cell(record.checkIn?.address||''),cell(record.locationVerified?'Yes':'No',{...(statusCellStyle(record.locationVerified?'verified':'rejected')),align:'center'}),record.biometricVerification?.faceMatchScore==null?cell('',{align:'right'}):cell(record.biometricVerification.faceMatchScore,{type:Number,format:'0.0%',align:'right'}),record.biometricVerification?.livenessScore==null?cell('',{align:'right'}):cell(record.biometricVerification.livenessScore,{type:Number,format:'0.0%',align:'right'}),
     ])
   })
-  const columns=[14,22,18,20,14,13,18,16,14,14,14,14,15,14,13,24,16,16,14,14,16,30,18,15,15].map(width=>({width}))
+  const columns=[14,22,18,20,14,13,18,16,14,14,14,14,15,14,13,24,16,16,14,14,14,18,20,16,30,18,15,15].map(width=>({width}))
   const buffer=await writeXlsxFile(sheetData,{sheet:'Attendance Report',columns,stickyRowsCount:4,stickyColumnsCount:2,showGridLines:false,zoomScale:.82},{fontFamily:'Calibri',fontSize:10}).toBuffer()
   const fileName=`AT_Connect_Attendance_${input.year}_${String(input.month).padStart(2,'0')}.xlsx`
   res.setHeader('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')

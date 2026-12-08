@@ -92,6 +92,44 @@ export async function getPendingLeavesByDate(employeeId, startDate, endDate) {
   return getLeavesByStatusByDate(employeeId, startDate, endDate, ['pending'])
 }
 
+/**
+ * Returns all leave applications (any status) for the given employee within the
+ * date range, keyed by organization date key. Each entry holds the most relevant
+ * leave for that day (prefer full_day, then half_day) so the report can show
+ * whether leave was applied and its approval status.
+ */
+export async function getAllLeavesByDate(employeeId, startDate, endDate) {
+  const result = new Map()
+  const leaves = await LeaveRequest.find({
+    employee: employeeId,
+    startDate: { $lte: endOfLocalDay(endDate) },
+    endDate: { $gte: startOfLocalDay(startDate) },
+  })
+    .select('startDate endDate dayType status leaveType')
+    .lean()
+
+  for (const leave of leaves) {
+    const dayStartCursor = startOfLocalDay(leave.startDate)
+    const leaveEnd = endOfLocalDay(leave.endDate)
+    for (let cursor = new Date(dayStartCursor); cursor <= leaveEnd; cursor = new Date(cursor.getTime() + DAY_MS)) {
+      if (cursor < startOfLocalDay(startDate) || cursor > endOfLocalDay(endDate)) continue
+      const key = organizationDateKey(cursor)
+      const current = result.get(key)
+      // Prefer full-day leaves over half-day for the day-level summary.
+      const better = !current || (current.dayType !== 'full_day' && leave.dayType === 'full_day')
+      if (better) {
+        result.set(key, {
+          dayType: leave.dayType,
+          status: leave.status,
+          leaveType: leave.leaveType,
+        })
+      }
+    }
+  }
+
+  return result
+}
+
 export async function getAttendanceRecordsMap(employeeId, startDate, endDate) {
   const result = new Map()
   const records = await Attendance.find({
