@@ -27,7 +27,7 @@ const optionalJobOpeningId = z.union([
 const candidateInput = z.object({
   firstName:z.string().min(1), middleName:optionalString, lastName:z.string().min(1), photo:optionalString, email:z.email(), mobile:z.string().min(7), alternateMobile:optionalString,
   dateOfBirth:z.coerce.date().optional(), gender:optionalString, currentCity:optionalString, address:optionalString, preferredLocation:optionalString, pan:optionalString,
-  position:z.string().min(1), department:z.string().min(1), designation:optionalString, employmentType:z.enum(['Permanent','Probation','Contract','Internship','Consultant']).optional(), workLocation:optionalString,
+  position:z.string().min(1), department:optionalString, designation:optionalString, employmentType:z.enum(['Permanent','Probation','Contract','Internship','Consultant']).optional(), workLocation:optionalString,
   jobOpening: optionalJobOpeningId, jobOpeningId: optionalJobOpeningId,
   hiringManager:z.string().optional(), recruiter:z.string().optional(), source:optionalString, expectedJoiningDate:z.coerce.date().optional(), totalExperience:optionalNumber, relevantExperience:optionalNumber,
   currentCompany:optionalString, currentDesignation:optionalString, currentCTC:optionalNumber, expectedCTC:optionalNumber, noticePeriod:optionalString, lastWorkingDate:z.coerce.date().optional(), negotiableNoticePeriod:z.boolean().optional(),

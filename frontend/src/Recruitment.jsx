@@ -111,15 +111,10 @@ const rejectionReasons = [
   "Position placed on hold",
 ];
 const sources = [
-  "Job Portal",
   "LinkedIn",
-  "Referral",
-  "Consultancy",
-  "Company Website",
-  "Walk-In",
+  "WhatsApp",
   "Email",
-  "Campus",
-  "Other",
+  "Reference",
 ];
 const rounds = [
   "HR Screening",
@@ -215,38 +210,18 @@ function CandidateForm({ onClose, onCreated, editTargetId = null, onUpdated = nu
   const isEdit = Boolean(editTargetId && String(editTargetId).trim().length >= 12);
   const EMPTY_FORM = {
       firstName: "",
-      middleName: "",
       lastName: "",
       email: "",
       mobile: "",
-      alternateMobile: "",
-      dateOfBirth: "",
-      gender: "",
       currentCity: "",
-      address: "",
-      preferredLocation: "",
-      pan: "",
       position: "",
-      department: "",
-      jobOpening: "",
-      designation: "",
-      employmentType: "Permanent",
-      workLocation: "",
+      currentDesignation: "",
       source: "LinkedIn",
       totalExperience: 0,
-      relevantExperience: 0,
       currentCompany: "",
-      currentDesignation: "",
       currentCTC: 0,
       expectedCTC: 0,
       noticePeriod: "",
-      skills: "",
-      qualification: "",
-      employmentStatus: "Employed",
-      notes: "",
-      expectedJoiningDate: "",
-      lastWorkingDate: "",
-      negotiableNoticePeriod: false,
     };
   const [form, setForm] = useState({ ...EMPTY_FORM }),
     [busy, setBusy] = useState(false),
@@ -256,18 +231,8 @@ function CandidateForm({ onClose, onCreated, editTargetId = null, onUpdated = nu
     [isDragging, setIsDragging] = useState(false),
     [resumeFile, setResumeFile] = useState(null),
     [resumeMeta, setResumeMeta] = useState(null),
-    [resumeError, setResumeError] = useState(""),
-    [openPositionsList, setOpenPositionsList] = useState([]);
+    [resumeError, setResumeError] = useState("");
   const update = (key, value) => setForm({ ...form, [key]: value });
-
-  useEffect(() => {
-    (async () => {
-      try {
-        const pos = await recruitmentApi.openPositions();
-        if (Array.isArray(pos)) setOpenPositionsList(pos);
-      } catch (_) {}
-    })();
-  }, []);
 
   useEffect(() => {
     if (!isEdit) { setEditLoading(false); return; }
@@ -277,42 +242,20 @@ function CandidateForm({ onClose, onCreated, editTargetId = null, onUpdated = nu
       if (!alive) return;
       const c = payload && payload.candidate ? payload.candidate : (payload || null);
       if (!c) { setError("Could not load candidate for editing."); setEditLoading(false); return; }
-      function dStr(d) { if (!d) return ""; const dt = new Date(d); if (Number.isNaN(dt.getTime())) return ""; const m = String(dt.getMonth()+1).padStart(2,"0"); const day = String(dt.getDate()).padStart(2,"0"); return `${dt.getFullYear()}-${m}-${day}`; }
-      const skills = Array.isArray(c.skills) ? c.skills.filter(Boolean).join(", ") : (typeof c.skills === "string" ? c.skills : "");
       const next = {
         firstName: String(c.firstName || ""),
-        middleName: String(c.middleName || ""),
         lastName: String(c.lastName || ""),
         email: String(c.email || ""),
         mobile: String(c.mobile || ""),
-        alternateMobile: String(c.alternateMobile || ""),
-        dateOfBirth: dStr(c.dateOfBirth),
-        gender: String(c.gender || ""),
         currentCity: String(c.currentCity || ""),
-        address: String(c.address || ""),
-        preferredLocation: String(c.preferredLocation || ""),
-        pan: String(c.pan || ""),
         position: String(c.position || ""),
-        department: String(c.department || ""),
-        jobOpening: String((c.jobOpening && (c.jobOpening._id || c.jobOpening.id)) ? (c.jobOpening._id || c.jobOpening.id) : (c.jobOpening ? String(c.jobOpening) : "")),
-        designation: String(c.designation || ""),
-        employmentType: ["Permanent","Probation","Contract","Internship","Consultant"].includes(String(c.employmentType || "")) ? String(c.employmentType) : "Permanent",
-        workLocation: String(c.workLocation || ""),
+        currentDesignation: String(c.currentDesignation || ""),
         source: String(c.source || "LinkedIn"),
         totalExperience: Number.isFinite(Number(c.totalExperience)) ? Number(c.totalExperience) : 0,
-        relevantExperience: Number.isFinite(Number(c.relevantExperience)) ? Number(c.relevantExperience) : 0,
         currentCompany: String(c.currentCompany || ""),
-        currentDesignation: String(c.currentDesignation || ""),
         currentCTC: Number.isFinite(Number(c.currentCTC)) ? Number(c.currentCTC) : 0,
         expectedCTC: Number.isFinite(Number(c.expectedCTC)) ? Number(c.expectedCTC) : 0,
         noticePeriod: String(c.noticePeriod || ""),
-        skills,
-        qualification: String(c.qualification || ""),
-        employmentStatus: ["Employed","Serving Notice Period","Unemployed","Fresher"].includes(String(c.employmentStatus || "")) ? String(c.employmentStatus) : "Employed",
-        notes: String(c.notes || ""),
-        expectedJoiningDate: dStr(c.expectedJoiningDate),
-        lastWorkingDate: dStr(c.lastWorkingDate),
-        negotiableNoticePeriod: Boolean(c.negotiableNoticePeriod),
       };
       setForm(next);
       setValidationErrors({});
@@ -409,8 +352,6 @@ function CandidateForm({ onClose, onCreated, editTargetId = null, onUpdated = nu
     if (!form.email.trim() || !/^\S+@\S+\.\S+$/.test(form.email)) errs.email = "Valid email required";
     if (!form.mobile.trim() || !/^[0-9+\-\s()]{7,}$/.test(form.mobile)) errs.mobile = "Valid mobile required";
     if (!form.position.trim()) errs.position = "Position required";
-    if (!form.department.trim()) errs.department = "Department required";
-    if (!form.jobOpening.trim()) errs.jobOpening = "Job opening required";
     if (!form.source.trim()) errs.source = "Source required";
     if (form.totalExperience === "" || form.totalExperience === null || Number(form.totalExperience) < 0) errs.totalExperience = "Experience required";
     if (!form.currentCompany.trim()) errs.currentCompany = "Current company required";
@@ -423,10 +364,8 @@ function CandidateForm({ onClose, onCreated, editTargetId = null, onUpdated = nu
   function buildPayload({ stage }) {
     const base = { ...form };
     base.totalExperience = Number(form.totalExperience) || 0;
-    base.relevantExperience = Number(form.relevantExperience) || 0;
     base.currentCTC = Number(form.currentCTC) || 0;
     base.expectedCTC = Number(form.expectedCTC) || 0;
-    base.skills = (typeof form.skills === "string" ? form.skills : "").split(",").map((x) => x.trim()).filter(Boolean);
     if (stage) base.currentStage = stage;
     return base;
   }
@@ -512,9 +451,6 @@ function CandidateForm({ onClose, onCreated, editTargetId = null, onUpdated = nu
               />
               {validationErrors.firstName && <small style={{color:"#dc2626",fontSize:11,marginTop:4,display:"block"}}>{validationErrors.firstName}</small>}
             </Field>
-            <Field label={<span className="rec-label">Middle name</span>}>
-              <input value={form.middleName} onChange={(e) => update("middleName", e.target.value)} />
-            </Field>
             <Field label={<><span className="rec-label">Last name</span> <sup style={{color:"#dc2626"}}>*</sup></>}>
               <input
                 value={form.lastName}
@@ -523,7 +459,7 @@ function CandidateForm({ onClose, onCreated, editTargetId = null, onUpdated = nu
               />
               {validationErrors.lastName && <small style={{color:"#dc2626",fontSize:11,marginTop:4,display:"block"}}>{validationErrors.lastName}</small>}
             </Field>
-            <Field label={<><span className="rec-label">Personal email</span> <sup style={{color:"#dc2626"}}>*</sup></>}>
+            <Field label={<><span className="rec-label">Email ID</span> <sup style={{color:"#dc2626"}}>*</sup></>}>
               <input
                 type="email"
                 value={form.email}
@@ -540,20 +476,8 @@ function CandidateForm({ onClose, onCreated, editTargetId = null, onUpdated = nu
               />
               {validationErrors.mobile && <small style={{color:"#dc2626",fontSize:11,marginTop:4,display:"block"}}>{validationErrors.mobile}</small>}
             </Field>
-            <Field label={<span className="rec-label">Alternate mobile</span>}>
-              <input value={form.alternateMobile} onChange={(e) => update("alternateMobile", e.target.value)} />
-            </Field>
-            <Field label={<span className="rec-label">Current city</span>}>
+            <Field label={<span className="rec-label">Current location</span>}>
               <input value={form.currentCity} onChange={(e) => update("currentCity", e.target.value)} />
-            </Field>
-            <Field label={<span className="rec-label">Preferred location</span>}>
-              <input value={form.preferredLocation} onChange={(e) => update("preferredLocation", e.target.value)} />
-            </Field>
-            <Field label={<span className="rec-label">PAN</span>}>
-              <input value={form.pan} onChange={(e) => update("pan", e.target.value)} />
-            </Field>
-            <Field label={<span className="rec-label">Current address</span>} className="span-three">
-              <textarea value={form.address} onChange={(e) => update("address", e.target.value)} />
             </Field>
           </div>
         </FormSection>
@@ -568,72 +492,8 @@ function CandidateForm({ onClose, onCreated, editTargetId = null, onUpdated = nu
               />
               {validationErrors.position && <small style={{color:"#dc2626",fontSize:11,marginTop:4,display:"block"}}>{validationErrors.position}</small>}
             </Field>
-            <Field label={<><span className="rec-label">Department</span> <sup style={{color:"#dc2626"}}>*</sup></>}>
-              <input
-                value={form.department}
-                onChange={(e) => { update("department", e.target.value); if (validationErrors.department) setValidationErrors({...validationErrors, department:""}); }}
-                style={validationErrors.department?{borderColor:"#dc2626"}:undefined}
-              />
-              {validationErrors.department && <small style={{color:"#dc2626",fontSize:11,marginTop:4,display:"block"}}>{validationErrors.department}</small>}
-            </Field>
-            <Field label={<><span className="rec-label">Job Opening</span> <sup style={{color:"#dc2626"}}>*</sup></>}>
-              {openPositionsList.length ? (
-                <select
-                  value={form.jobOpening}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    const chosen = openPositionsList.find((p) => (p._id || p.id || "") === String(val).trim());
-                    update("jobOpening", val);
-                    if (validationErrors.jobOpening) setValidationErrors({...validationErrors, jobOpening:""});
-                    if (chosen) {
-                      const next = { ...form };
-                      if (chosen.position && !next.position) next.position = String(chosen.position);
-                      else if (chosen.position) next.position = String(chosen.position);
-                      if (chosen.department && !next.department) next.department = String(chosen.department);
-                      else if (chosen.department) next.department = String(chosen.department);
-                      if (chosen.designation) next.designation = String(chosen.designation);
-                      if (chosen.employmentType && !next.employmentType) next.employmentType = String(chosen.employmentType);
-                      else if (chosen.employmentType) next.employmentType = String(chosen.employmentType);
-                      if (chosen.workLocation && !next.workLocation) next.workLocation = String(chosen.workLocation);
-                      else if (chosen.workLocation) next.workLocation = String(chosen.workLocation);
-                      next.jobOpening = val;
-                      const resetValidation = { ...validationErrors };
-                      delete resetValidation.position; delete resetValidation.department; delete resetValidation.jobOpening; delete resetValidation.workLocation; delete resetValidation.employmentType; delete resetValidation.designation;
-                      setValidationErrors(resetValidation);
-                      setForm(next);
-                    }
-                  }}
-                  style={validationErrors.jobOpening?{borderColor:"#dc2626"}:undefined}
-                >
-                  <option value="">Select opening</option>
-                  {openPositionsList.map((p) => {
-                    const id = String(p._id || p.id || p.position || "");
-                    const hc = Number(p.openings || p.headcount || 1) || 1;
-                    const active = Number(p.activeCandidatesCount || 0);
-                    const title = `${p.position || ""}${p.department ? ` · ${p.department}` : ""}${hc ? ` · ${hc} headcount${active ? ` · ${active} active` : ""}` : ""}`;
-                    return (<option key={id} value={id} title={title}>{p.position}{p.department ? ` · ${p.department}` : ""}{hc ? ` (${active}/${hc})` : ""}</option>);
-                  })}
-                </select>
-              ) : (
-                <input
-                  value={form.jobOpening}
-                  placeholder="Enter or select opening"
-                  onChange={(e) => { update("jobOpening", e.target.value); if (validationErrors.jobOpening) setValidationErrors({...validationErrors, jobOpening:""}); }}
-                  style={validationErrors.jobOpening?{borderColor:"#dc2626"}:undefined}
-                />
-              )}
-              {validationErrors.jobOpening && <small style={{color:"#dc2626",fontSize:11,marginTop:4,display:"block"}}>{validationErrors.jobOpening}</small>}
-            </Field>
-            <Field label={<span className="rec-label">Designation</span>}>
-              <input value={form.designation} onChange={(e) => update("designation", e.target.value)} />
-            </Field>
-            <Field label={<span className="rec-label">Employment type</span>}>
-              <select value={form.employmentType} onChange={(e) => update("employmentType", e.target.value)}>
-                {["Permanent","Probation","Contract","Internship","Consultant"].map((x) => (<option key={x}>{x}</option>))}
-              </select>
-            </Field>
-            <Field label={<span className="rec-label">Work location</span>}>
-              <input value={form.workLocation} onChange={(e) => update("workLocation", e.target.value)} />
+            <Field label={<span className="rec-label">Current designation</span>}>
+              <input value={form.currentDesignation} onChange={(e) => update("currentDesignation", e.target.value)} />
             </Field>
             <Field label={<><span className="rec-label">Source</span> <sup style={{color:"#dc2626"}}>*</sup></>}>
               <select
@@ -650,7 +510,7 @@ function CandidateForm({ onClose, onCreated, editTargetId = null, onUpdated = nu
 
         <FormSection title="Experience & compensation">
           <div className="form-grid three">
-            <Field label={<><span className="rec-label">Total experience (yrs)</span> <sup style={{color:"#dc2626"}}>*</sup></>}>
+            <Field label={<><span className="rec-label">Experience (yrs)</span> <sup style={{color:"#dc2626"}}>*</sup></>}>
               <input
                 type="number" min="0" step=".5"
                 value={form.totalExperience}
@@ -659,9 +519,6 @@ function CandidateForm({ onClose, onCreated, editTargetId = null, onUpdated = nu
               />
               {validationErrors.totalExperience && <small style={{color:"#dc2626",fontSize:11,marginTop:4,display:"block"}}>{validationErrors.totalExperience}</small>}
             </Field>
-            <Field label={<span className="rec-label">Relevant experience</span>}>
-              <input type="number" min="0" step=".5" value={form.relevantExperience} onChange={(e) => update("relevantExperience", e.target.value)} />
-            </Field>
             <Field label={<><span className="rec-label">Current company</span> <sup style={{color:"#dc2626"}}>*</sup></>}>
               <input
                 value={form.currentCompany}
@@ -669,9 +526,6 @@ function CandidateForm({ onClose, onCreated, editTargetId = null, onUpdated = nu
                 style={validationErrors.currentCompany?{borderColor:"#dc2626"}:undefined}
               />
               {validationErrors.currentCompany && <small style={{color:"#dc2626",fontSize:11,marginTop:4,display:"block"}}>{validationErrors.currentCompany}</small>}
-            </Field>
-            <Field label={<span className="rec-label">Current designation</span>}>
-              <input value={form.currentDesignation} onChange={(e) => update("currentDesignation", e.target.value)} />
             </Field>
             <Field label={<span className="rec-label">Current CTC (LPA)</span>}>
               <input type="number" min="0" step=".5" value={form.currentCTC} onChange={(e) => update("currentCTC", e.target.value)} />
@@ -688,24 +542,7 @@ function CandidateForm({ onClose, onCreated, editTargetId = null, onUpdated = nu
               />
               {validationErrors.noticePeriod && <small style={{color:"#dc2626",fontSize:11,marginTop:4,display:"block"}}>{validationErrors.noticePeriod}</small>}
             </Field>
-            <Field label={<span className="rec-label">Qualification</span>}>
-              <input value={form.qualification} onChange={(e) => update("qualification", e.target.value)} />
-            </Field>
-            <Field label={<span className="rec-label">Employment status</span>}>
-              <select value={form.employmentStatus} onChange={(e) => update("employmentStatus", e.target.value)}>
-                {["Employed","Serving Notice Period","Unemployed","Fresher"].map((x) => (<option key={x}>{x}</option>))}
-              </select>
-            </Field>
-            <Field label={<span className="rec-label">Skills (comma separated)</span>} className="span-three">
-              <input value={form.skills} onChange={(e) => update("skills", e.target.value)} placeholder="React, Node.js, MongoDB" />
-            </Field>
           </div>
-        </FormSection>
-
-        <FormSection title="Additional notes">
-          <Field label={<span className="rec-label">Internal notes</span>}>
-            <textarea rows="4" value={form.notes} onChange={(e) => update("notes", e.target.value)} />
-          </Field>
         </FormSection>
 
         <FormSection title="Resume upload">
