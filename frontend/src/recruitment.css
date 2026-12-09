@@ -380,6 +380,102 @@
   background: #fff;
   border-top: 1px solid #e8ebed;
 }
+/* Add candidate — roomier, more legible layout */
+.add-candidate-drawer {
+  width: min(760px, 100%);
+  padding: 28px 32px 32px;
+}
+.add-candidate-drawer > header {
+  padding-bottom: 20px;
+}
+.add-candidate-drawer header h2 {
+  font-size: 21px;
+  letter-spacing: -0.3px;
+}
+.add-candidate-drawer header p {
+  margin-top: 6px;
+  font-size: 12px;
+}
+.add-candidate-drawer header button {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+}
+.add-candidate-form {
+  gap: 22px;
+  padding-top: 22px;
+}
+.add-candidate-form .recruitment-form-section {
+  padding-bottom: 22px;
+}
+.add-candidate-form .recruitment-form-section h3 {
+  margin: 0 0 16px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #1f2a44;
+  letter-spacing: -0.1px;
+}
+.add-candidate-form .form-grid.three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px 18px;
+}
+.add-candidate-form .form-grid label {
+  display: block;
+  gap: 0;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.add-candidate-form .form-grid label .rec-label {
+  margin-right: 2px;
+}
+.add-candidate-form .form-grid label sup {
+  font-size: 12px;
+  line-height: 0;
+  vertical-align: baseline;
+}
+.add-candidate-form .form-grid label input,
+.add-candidate-form .form-grid label select,
+.add-candidate-form .form-grid label textarea {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  padding: 12px 13px;
+  border: 1px solid #d8dee6;
+  border-radius: 10px;
+  background: #fff;
+  color: #1f2937;
+  font-size: 13px;
+  font-weight: 500;
+}
+.add-candidate-form .form-grid label input::placeholder {
+  color: #9aa5b4;
+  font-weight: 400;
+}
+.add-candidate-form .form-grid label input:focus,
+.add-candidate-form .form-grid label select:focus,
+.add-candidate-form .form-grid label textarea:focus {
+  border-color: #2f9e8f;
+  box-shadow: 0 0 0 3px rgba(47, 158, 143, 0.15);
+}
+.add-candidate-form .form-grid label small {
+  font-size: 11px;
+}
+@media (max-width: 1080px) {
+  .add-candidate-form .form-grid.three {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 620px) {
+  .add-candidate-drawer {
+    padding: 20px 18px 24px;
+  }
+  .add-candidate-form .form-grid.three {
+    grid-template-columns: 1fr;
+  }
+}
+
 .form-error,
 .recruitment-notice {
   padding: 10px 12px;

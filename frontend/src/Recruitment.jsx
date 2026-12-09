@@ -178,11 +178,11 @@ function Status({ children }) {
     </span>
   );
 }
-function Drawer({ title, subtitle, onClose, children, wide = false }) {
+function Drawer({ title, subtitle, onClose, children, wide = false, className = "" }) {
   return (
     <div className="recruitment-drawer-layer">
       <button className="drawer-backdrop" onClick={onClose} />
-      <aside className={`recruitment-drawer ${wide ? "wide" : ""}`}>
+      <aside className={`recruitment-drawer ${wide ? "wide" : ""} ${className}`}>
         <header>
           <div>
             <h2>{title}</h2>
@@ -427,7 +427,7 @@ function CandidateForm({ onClose, onCreated, editTargetId = null, onUpdated = nu
 
   if (editLoading) {
     return (
-      <Drawer title={isEdit ? "Edit candidate" : "Add candidate"} onClose={onClose} wide>
+      <Drawer title={isEdit ? "Edit candidate" : "Add candidate"} onClose={onClose} wide className="add-candidate-drawer">
         <div className="state-message">Loading candidate details…</div>
       </Drawer>
     );
@@ -439,8 +439,9 @@ function CandidateForm({ onClose, onCreated, editTargetId = null, onUpdated = nu
       subtitle={isEdit ? "Update candidate personal details, position, documents and notes." : "Create candidate and upload resume"}
       onClose={onClose}
       wide
+      className="add-candidate-drawer"
     >
-      <div className="recruitment-form">
+      <div className="recruitment-form add-candidate-form">
         <FormSection title="Personal details">
           <div className="form-grid three">
             <Field label={<><span className="rec-label">First name</span> <sup style={{color:"#dc2626"}}>*</sup></>}>
