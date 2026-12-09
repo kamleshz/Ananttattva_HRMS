@@ -5,7 +5,6 @@ import {
   ClipboardCheck,
   ClipboardList,
   CalendarDays,
-  Camera,
   Cake,
   Check,
   CheckCircle2,
@@ -886,7 +885,7 @@ function ModernAttendanceCard() {
       {pendingApproval && <div className="manual-pending-card"><div><span className="pending-pill"><i/>Pending Approval</span><strong>Manual {attendance.manualRequest.action==='check_out'?'Check-Out':'Check-In'} Pending</strong><small>Submitted at {new Date(attendance.manualRequest.requestedAt).toLocaleTimeString("en-IN",{hour:"2-digit",minute:"2-digit"})}</small></div><button onClick={()=>navigate('/attendance')}>View Request <ChevronRight size={14}/></button></div>}
       {attendance?.late?.isLate && <div className="late-policy-banner"><strong>{attendance.late.halfDayPenaltyApplied ? "Half-Day Penalty Applied" : "Late Arrival"}</strong><span>{attendance.late.lateMinutes} minutes late · Monthly count: {attendance.late.monthlyLateCount}</span></div>}
       {!pendingApproval && !checkedIn && !completed && availableModes.length > 1 && <div className="attendance-mode-picker" aria-label="Attendance mode">{availableModes.map(item=><button key={item} className={selectedMode===item?'active':''} onClick={()=>setSelectedMode(item)}>{item==='office'?'Office':item==='wfh'?'Work from home':item==='client_location'?'Client location':'Field visit'}</button>)}</div>}
-      {!pendingApproval && !completed && !error && <><button className={`attendance-button ${checkedIn ? "checkout" : ""}`} onClick={() => setDrawerOpen(true)}>{checkedIn ? "Check Out with Face" : `Check In with Face · ${selectedMode==='office'?'Office':selectedMode.replaceAll('_',' ')}`}<ChevronRight size={17}/></button><button className="manual-fallback-link" onClick={()=>setManualFallback({})}><Camera size={13}/><span>Having trouble? Use manual {checkedIn?'check-out':'check-in'}</span><ChevronRight className="manual-link-arrow" size={13}/></button></>}
+      {!pendingApproval && !completed && !error && <button className={`attendance-button ${checkedIn ? "checkout" : ""}`} onClick={() => setDrawerOpen(true)}>{checkedIn ? "Check Out with Face" : `Check In with Face · ${selectedMode==='office'?'Office':selectedMode.replaceAll('_',' ')}`}<ChevronRight size={17}/></button>}
       {completed && <button className="full-link" onClick={() => navigate("/attendance")}>View attendance details <ChevronRight size={15}/></button>}
       <div className="requirements"><span><CheckCircle2 size={14}/>Location optional</span><span><CheckCircle2 size={14}/>Photo and face verification required</span></div>
     </section>
