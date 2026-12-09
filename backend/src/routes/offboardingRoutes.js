@@ -14,7 +14,7 @@ import { calculateFinance, deriveExitStatus, generateExitPdf, notifyUsers, otpHa
 import { sendOffboardingAcknowledgementOtp } from '../services/mailService.js'
 import { env } from '../config/env.js'
 
-const router=Router(),hrRoles=['hr_admin','admin','super_admin'],assetRoles=['it_admin','hr_admin','admin','super_admin']
+const router=Router(),hrRoles=['hr_admin','hr_admin_manager','admin','super_admin'],assetRoles=['it_admin','hr_admin','hr_admin_manager','admin','super_admin']
 const itRequired=['microsoft365','outlookMailbox','atConnect','vpn','sharedFolders','cloudStorage','thirdPartyApps','apiCredentials','mfaSessions','companySim','companyMobile','localAdmin','dataBackupVerified']
 const hrRequired=['resignationAccepted','noticePeriodVerified','lastWorkingDateConfirmed','managerClearanceCompleted','itClearanceCompleted','assetClearanceCompleted','financeClearanceCompleted','leaveBalanceVerified','attendanceVerified','ndaConfidentialityReminder','fullAndFinalInitiated','employeeDocumentsCompleted']
 router.use(authenticate)

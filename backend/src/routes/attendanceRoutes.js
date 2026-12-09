@@ -274,7 +274,7 @@ router.post('/face-match-requests', asyncHandler(async (req,res)=>{
   if(await FaceAttendanceRequest.exists({employee:req.user.employee._id,date,status:'pending'}))throw new HttpError(409,'A manual check-in request is already pending for this date')
   const location=await verifyRequestedLocation(input,req.user,attemptedAt)
   const request=await FaceAttendanceRequest.create({employee:req.user.employee._id,requestedBy:req.user._id,date,attemptedAt,requestedAt:attemptedAt,action:'check_in',attendanceMode:input.attendanceMode,photo:input.photo,location,locationVerified:true,faceMatchScore:proof.faceMatchScore,livenessScore:proof.livenessScore,reason:input.reason,...meta(req)})
-  const reviewers=await User.find({role:{$in:['hr_admin','admin','super_admin']},isActive:true}).select('_id email firstName')
+  const reviewers=await User.find({role:{$in:['hr_admin','hr_admin_manager','admin','super_admin']},isActive:true}).select('_id email firstName')
   if(reviewers.length)await Notification.insertMany(reviewers.map(reviewer=>({recipient:reviewer._id,type:'Face Check-in Approval',title:'Manual check-in approval requested',message:`${req.user.firstName} ${req.user.lastName} could not complete face matching and requested check-in approval.`,employee:req.user.employee._id})))
   const employeeName=`${req.user.firstName} ${req.user.lastName}`.trim()
   const emailResults=await Promise.allSettled(reviewers.filter(reviewer=>reviewer.email).map(reviewer=>sendFaceCheckInApprovalRequest({recipient:reviewer.email,reviewerName:reviewer.firstName||'Reviewer',employeeName,employeeCode:req.user.employee.employeeCode,attemptedAt,attendanceMode:input.attendanceMode,reason:input.reason,faceMatchScore:proof.faceMatchScore})))
@@ -543,7 +543,7 @@ router.post('/correction-by-date', asyncHandler(async (req,res)=>{
     isHrOverride:false,
     overrideBy:null,
   })
-  const reviewers=await User.find({role:{$in:['hr_admin','admin','super_admin']},isActive:true}).select('_id')
+  const reviewers=await User.find({role:{$in:['hr_admin','hr_admin_manager','admin','super_admin']},isActive:true}).select('_id')
   if(reviewers.length)await Notification.insertMany(reviewers.map(reviewer=>({recipient:reviewer._id,type:'Attendance Correction',title:'Missing punch requested',message:`${req.user.firstName} ${req.user.lastName} requested a missing punch for ${fmtDDMMYYYY(dayStart)}.`,employee:req.user.employee._id})))
   res.status(201).json({success:true,data:request})
 }))
@@ -606,7 +606,7 @@ router.post('/:id/correction', asyncHandler(async (req,res)=>{
     actor:'employee',
   })
   await attendance.save()
-  const reviewers=await User.find({role:{$in:['hr_admin','admin','super_admin']},isActive:true}).select('_id')
+  const reviewers=await User.find({role:{$in:['hr_admin','hr_admin_manager','admin','super_admin']},isActive:true}).select('_id')
   if(reviewers.length)await Notification.insertMany(reviewers.map(reviewer=>({recipient:reviewer._id,type:'Attendance Correction',title:'Attendance correction requested',message:`${req.user.firstName} ${req.user.lastName} requested a corrected punch time.`,employee:req.user.employee._id})))
   res.status(201).json({success:true,data:request})
 }))

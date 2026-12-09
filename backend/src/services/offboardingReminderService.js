@@ -6,7 +6,7 @@ const CHECK_INTERVAL_MS=6*60*60*1000
 const indiaDay=date=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(date)
 
 export async function processOffboardingReminders(now=new Date()){
-  const until=new Date(now.getTime()+7*86400000),items=await ExitCase.find({status:{$nin:['exit_cleared','separated','cancelled']},lastWorkingDate:{$lte:until}}).lean(),roles=await User.find({isActive:true,role:{$in:['it_admin','finance_admin','hr_admin','super_admin']}}).select('_id role').lean(),day=indiaDay(now)
+  const until=new Date(now.getTime()+7*86400000),items=await ExitCase.find({status:{$nin:['exit_cleared','separated','cancelled']},lastWorkingDate:{$lte:until}}).lean(),roles=await User.find({isActive:true,role:{$in:['it_admin','finance_admin','hr_admin','hr_admin_manager','super_admin']}}).select('_id role').lean(),day=indiaDay(now)
   let sent=0
   for(const item of items){
     const employeeUser=await User.findOne({employee:item.employee,isActive:true}).select('_id').lean(),managerUser=item.manager?await User.findOne({employee:item.manager,isActive:true}).select('_id').lean():null

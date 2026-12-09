@@ -59,7 +59,7 @@ async function assessLocation(input,employeeId,at){
 }
 
 async function reviewersFor(employee){
-  const conditions=[{role:{$in:['super_admin','admin','hr_admin']},isActive:true}]
+  const conditions=[{role:{$in:['super_admin','admin','hr_admin','hr_admin_manager']},isActive:true}]
   if(employee.manager)conditions.push({employee:employee.manager,isActive:true})
   return User.find({$or:conditions}).select('_id email firstName').lean()
 }
@@ -87,7 +87,7 @@ export async function createManualAttendanceRequest({req,input,mismatchProof,pro
   await recordAudit({req,action:'MANUAL_ATTENDANCE_REQUESTED',entityType:'FaceAttendanceRequest',entityId:request._id,employeeId:employee._id,after:request.toObject(),metadata:{riskLevel:request.riskLevel,reasonCode:request.reasonCode}})
   const monthStart=new Date(requestedAt.getFullYear(),requestedAt.getMonth(),1),count=await FaceAttendanceRequest.countDocuments({employee:employee._id,requestedAt:{$gte:monthStart}})
   if(count>=env.manualAttendanceReviewThreshold){
-    const riskReviewers=await User.find({role:{$in:['super_admin','hr_admin','it_admin']},isActive:true}).select('_id').lean()
+    const riskReviewers=await User.find({role:{$in:['super_admin','hr_admin','hr_admin_manager','it_admin']},isActive:true}).select('_id').lean()
     await Promise.all(riskReviewers.map(item=>notifyOnce({recipient:item._id,dedupeKey:`manual-attendance:${employee._id}:${monthStart.toISOString()}:threshold`,type:'Biometric Health Alert',title:'Frequent manual attendance fallback',message:`${employeeName} has used manual attendance ${count} times this month.`,employee:employee._id})))
   }
   return request

@@ -105,5 +105,8 @@ function maskEmail(email) {
 }
 
 export function sanitizeUser(user) {
-  return { id: user.id, firstName: user.firstName, lastName: user.lastName, email: user.email, role: user.role, employee: user.employee, mustChangePassword: user.mustChangePassword }
+  // 'HR Admin Manager' shares every HR Admin permission, so expose the hr_admin
+  // role to the client to keep menus and page-level checks identical to HR Admin.
+  const role = user.role === 'hr_admin_manager' ? 'hr_admin' : user.role
+  return { id: user.id, firstName: user.firstName, lastName: user.lastName, email: user.email, role, employee: user.employee, mustChangePassword: user.mustChangePassword }
 }

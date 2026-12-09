@@ -171,7 +171,7 @@ export async function processMissingCheckouts(now=new Date(),{force=false}={}){
 
 export async function processMissingCheckoutAlerts(now=new Date(),{force=false}={}){
   const today=startOfLocalDay(now)
-  const hrEmails=[...new Set((await User.find({isActive:true,role:{$in:['hr_admin','admin','super_admin']}}).select('email').lean()).map(item=>item.email?.trim().toLowerCase()).filter(Boolean))]
+  const hrEmails=[...new Set((await User.find({isActive:true,role:{$in:['hr_admin','hr_admin_manager','admin','super_admin']}}).select('email').lean()).map(item=>item.email?.trim().toLowerCase()).filter(Boolean))]
 
   // Missing-punch alert goes out the NEXT day (i.e. attendance date is before today).
   // force=true (manual audit trigger) also covers the current day.
@@ -440,7 +440,7 @@ export async function processMissingCheckInsAndEscalations(now=new Date()){
     const employees=await Employee.find({employeeStatus:{$in:['active','notice_period']}}).select('_id firstName lastName employeeCode user').lean()
     const dayRecords=await Attendance.find({date:yesterday}).select('employee checkIn checkOut').lean()
     const attended=new Set(dayRecords.filter(item=>item.checkIn?.time).map(item=>String(item.employee)))
-    const hrEmails=[...new Set((await User.find({isActive:true,role:{$in:['hr_admin','admin','super_admin']}}).select('email').lean()).map(item=>item.email?.trim().toLowerCase()).filter(Boolean))]
+    const hrEmails=[...new Set((await User.find({isActive:true,role:{$in:['hr_admin','hr_admin_manager','admin','super_admin']}}).select('email').lean()).map(item=>item.email?.trim().toLowerCase()).filter(Boolean))]
     for(const employee of employees){
       if(attended.has(String(employee._id))||await approvedLeave(employee._id,yesterday,dayEnd,'full_day'))continue
       const user=employee.user?await User.findOne({_id:employee.user,isActive:true}).select('_id email firstName'):null
@@ -463,7 +463,7 @@ export async function processMissingCheckInsAndEscalations(now=new Date()){
   const {start,end}=weekBounds(now),today=startOfLocalDay(now),weekKey=`${organizationDateKey(start)}:${organizationDateKey(new Date(end.getTime()-1))}`
   const employees=await Employee.find({employeeStatus:{$in:['active','notice_period']}}).select('_id firstName lastName employeeCode user manager').lean(),weekHolidays=await holidayKeysBetween(start,end)
   const rawAttendance=await Attendance.find({date:{$gte:start,$lt:end}}).select('_id employee date checkIn checkOut missedCheckOut missingCheckout exceptionStatus status').lean(),leaves=await LeaveRequest.find({status:'approved',dayType:'full_day',startDate:{$lt:end},endDate:{$gte:start}}).select('employee startDate endDate').lean()
-  const adminEmails=(await User.find({isActive:true,role:{$in:['hr_admin','admin','super_admin']}}).select('email').lean()).map(item=>item.email).filter(Boolean)
+  const adminEmails=(await User.find({isActive:true,role:{$in:['hr_admin','hr_admin_manager','admin','super_admin']}}).select('email').lean()).map(item=>item.email).filter(Boolean)
   for(const employee of employees){
     if(!employee.user||!adminEmails.length)continue
     // FIX #2 + #3: buildEscalationMisses with RE-VERIFICATION pass before email.
@@ -590,7 +590,7 @@ export async function processWeeklyHoursCompliance(now=new Date()){
   const policy=await getAttendancePolicy()
 
   const employees=await Employee.find({employeeStatus:{$in:['active','notice_period']},joiningDate:{$lt:end}}).select('_id firstName lastName employeeCode joiningDate user leavePlan probation').lean()
-  const adminEmails=[...new Set((await User.find({isActive:true,role:{$in:['hr_admin','admin','super_admin']}}).select('email').lean()).map(item=>item.email?.trim().toLowerCase()).filter(Boolean))]
+  const adminEmails=[...new Set((await User.find({isActive:true,role:{$in:['hr_admin','hr_admin_manager','admin','super_admin']}}).select('email').lean()).map(item=>item.email?.trim().toLowerCase()).filter(Boolean))]
 
   let sent=0
 

@@ -20,7 +20,7 @@ try { _sharp = (await import('sharp')).default } catch (_) { /* sharp optional *
 const router=Router()
 router.use(authenticate)
 
-const MIS_ROLES=['super_admin','admin','hr_admin','finance_admin']
+const MIS_ROLES=['super_admin','admin','hr_admin','hr_admin_manager','finance_admin']
 const DAY_MS=86_400_000
 
 function resolveCompanyLogo() {

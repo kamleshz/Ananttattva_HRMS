@@ -13,7 +13,7 @@ import { sendGraphEmail } from '../services/mailService.js'
 import { env } from '../config/env.js'
 
 const router = Router()
-const hrRoles = ['super_admin','admin','hr_admin']
+const hrRoles = ['super_admin','admin','hr_admin','hr_admin_manager']
 const upload = multer({ storage:multer.memoryStorage(), limits:{fileSize:5*1024*1024}, fileFilter:(_req,file,cb) => cb(null,['application/pdf','image/jpeg','image/png','image/webp'].includes(file.mimetype)) })
 const optionalString = z.string().optional().or(z.literal(''))
 const optionalNumber = z.coerce.number().nonnegative().optional()

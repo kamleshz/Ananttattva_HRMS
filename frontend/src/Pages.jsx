@@ -3588,6 +3588,7 @@ export function EmployeeEditPage({ employeeId, user }) {
                   <option value="employee">Employee</option>
                   <option value="manager">Manager</option>
                   <option value="hr_admin">HR Admin</option>
+                  <option value="hr_admin_manager">HR Admin Manager</option>
                   <option value="finance_admin">Finance Admin</option>
                   <option value="it_admin">IT Admin</option>
                   {canAssignAdminRoles && <option value="admin">Admin</option>}
@@ -4175,6 +4176,7 @@ export function EmployeeOnboardingPage({ user }) {
                   <option value="employee">Employee</option>
                   <option value="manager">Manager</option>
                   <option value="hr_admin">HR Admin</option>
+                  <option value="hr_admin_manager">HR Admin Manager</option>
                   {["super_admin", "admin"].includes(user.role) && (
                     <option value="admin">Admin</option>
                   )}

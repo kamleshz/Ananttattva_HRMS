@@ -63,7 +63,7 @@ router.post('/',asyncHandler(async(req,res)=>{
   const overlap=await WorkArrangementRequest.exists({employee:currentEmployee._id,status:{$in:['pending','approved']},startDate:{$lte:input.endDate},endDate:{$gte:input.startDate}})
   if(overlap)throw new HttpError(409,'A pending or approved work arrangement already covers these dates')
   const request=await WorkArrangementRequest.create({...input,employee:currentEmployee._id})
-  const reviewerFilters=[{role:{$in:['hr_admin','admin','super_admin','it_admin']}}]
+  const reviewerFilters=[{role:{$in:['hr_admin','hr_admin_manager','admin','super_admin','it_admin']}}]
   if(currentEmployee.manager)reviewerFilters.push({employee:currentEmployee.manager})
   const reviewers=await User.find({isActive:true,$or:reviewerFilters}).select('_id')
   if(reviewers.length)await Notification.insertMany(reviewers.map(reviewer=>({recipient:reviewer._id,type:'Work Arrangement',title:'Work arrangement approval required',message:`${req.user.firstName} ${req.user.lastName} requested ${input.type.replaceAll('_',' ')} attendance.`,employee:currentEmployee._id})))

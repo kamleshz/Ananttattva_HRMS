@@ -48,7 +48,7 @@ function nextQuotationCode(today = new Date()) {
   return `QUO-${y}${m}${d}-${r}`
 }
 
-const bizRoles = ['super_admin', 'admin', 'hr_admin', 'finance_admin']
+const bizRoles = ['super_admin', 'admin', 'hr_admin', 'hr_admin_manager', 'finance_admin']
 
 router.use(authenticate)
 

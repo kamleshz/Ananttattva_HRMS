@@ -116,7 +116,7 @@ router.post('/:id/special-approval', asyncHandler(async (req,res) => {
   if(claim.specialApproval?.status==='pending')throw new HttpError(409,'A special approval request is already pending')
   claim.specialApproval={status:'pending',amount:currency(claim.nonAcceptableAmount),explanation:input.explanation,proof:input.proof,requestedBy:req.user._id,requestedAt:new Date(),reviewedBy:null,reviewedAt:null,reviewNote:''}
   await claim.save()
-  const recipients=await User.find({role:{$in:['hr_admin','admin','super_admin']},isActive:true}).select('_id')
+  const recipients=await User.find({role:{$in:['hr_admin','hr_admin_manager','admin','super_admin']},isActive:true}).select('_id')
   if(recipients.length)await Notification.insertMany(recipients.map(recipient=>({recipient:recipient._id,type:'Allowance Special Approval',title:'Special allowance approval requested',message:`A special approval of ₹${claim.specialApproval.amount.toLocaleString('en-IN')} requires review.`,employee:claim.employee})))
   const result=claim.toObject();if(result.specialApproval?.proof)delete result.specialApproval.proof.data
   res.status(201).json({success:true,data:result})

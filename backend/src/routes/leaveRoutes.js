@@ -144,7 +144,7 @@ async function notifyStep({ request, employeeUser, chainMap, notifyEmployee = fa
 
 async function loadReviewerFilters(currentEmployee, role) {
   const [hr, superAdmins] = await Promise.all([
-    User.find({ role: 'hr_admin', isActive: true }).select('_id email firstName role').populate('employee', 'firstName lastName employeeCode'),
+    User.find({ role: { $in: ['hr_admin', 'hr_admin_manager'] }, isActive: true }).select('_id email firstName role').populate('employee', 'firstName lastName employeeCode'),
     User.find({ role: { $in: ['super_admin', 'admin'] }, isActive: true }).select('_id email firstName role').populate('employee', 'firstName lastName employeeCode'),
   ])
   let manager = null
