@@ -336,10 +336,15 @@ export const recruitmentApi = {
       method: "PUT",
       body: JSON.stringify(data),
     }),
-  changeStage: (id, stage) =>
+  changeStage: (id, stage, payload = {}) =>
     api(`/recruitment/candidates/${id}/status`, {
       method: "PATCH",
-      body: JSON.stringify({ stage }),
+      body: JSON.stringify({ stage, ...payload }),
+    }),
+  hrReview: (id, decision, note) =>
+    api(`/recruitment/candidates/${id}/hr-review`, {
+      method: "POST",
+      body: JSON.stringify({ decision, note }),
     }),
   uploadDocument: (id, file, documentType) => {
     const form = new FormData();

@@ -35,8 +35,12 @@ export const authenticate = asyncHandler(async (req, _res, next) => {
     // 'HR Admin Manager' is a full alias of HR Admin: it inherits every HR Admin
     // permission. Expose the hr_admin role to all downstream authorization checks
     // (both authorize(...) and direct req.user.role checks) so the two roles are
-    // treated identically.
-    if (user.role === 'hr_admin_manager') user.role = 'hr_admin'
+    // treated identically, while keeping the manager flag so the extra
+    // shortlist-review capability stays exclusive to HR Admin Manager.
+    if (user.role === 'hr_admin_manager') {
+      user.$locals.isHrAdminManager = true
+      user.role = 'hr_admin'
+    }
     req.user = user
     next()
   } catch (error) {

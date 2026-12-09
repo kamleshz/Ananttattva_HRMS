@@ -22,6 +22,8 @@ const candidateSchema = new mongoose.Schema({
   employmentStatus: { type: String, enum: ['Employed','Serving Notice Period','Unemployed','Fresher'], default: 'Fresher' }, notes: String,
   status: { type: String, default: 'Active', index: true }, currentStage: { type: String, default: 'New Candidate', index: true },
   selectedDetails: mongoose.Schema.Types.Mixed, rejection: mongoose.Schema.Types.Mixed, onboardingEmployee: { type: objectId, ref: 'Employee' },
+  screening: { score: Number, checklist: mongoose.Schema.Types.Mixed, hrNote: String, submittedBy: { type: objectId, ref: 'User' }, submittedAt: Date },
+  hrManagerReview: { decision: { type: String, enum: ['Hold', 'Shortlist', 'Shortlist for Interview', 'Reject'] }, note: String, reviewedBy: { type: objectId, ref: 'User' }, reviewedAt: Date },
   createdBy: { type: objectId, ref: 'User', required: true }, updatedBy: { type: objectId, ref: 'User' }, duplicateOverride: Boolean,
 }, { timestamps: true, collection: 'candidates' })
 candidateSchema.index({ firstName:'text', middleName:'text', lastName:'text', email:'text', mobile:'text', candidateCode:'text', position:'text', skills:'text' })

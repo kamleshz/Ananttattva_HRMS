@@ -77,6 +77,7 @@ router.get('/employee', asyncHandler(async (req, res) => {
     firstName: req.user.firstName,
     lastName: req.user.lastName,
     role: req.user.role,
+    isHrAdminManager: req.user.$locals?.isHrAdminManager === true,
     isReportingManager,
     directReportsCount,
   }

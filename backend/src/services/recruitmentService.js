@@ -5,7 +5,8 @@ import { HttpError } from '../utils/httpError.js'
 
 export const candidateStages = ['New Candidate','Screening','Shortlisted','Interview Scheduled','Interview In Progress','Interview Completed','Selected','Offer Draft','Pending Super Admin Approval','Approved','Offer Sent','Offer Viewed','Offer Accepted','Onboarding Pending','Joined','Rejected','Candidate Withdrew','Offer Rejected','Offer Declined','Offer Expired','Position On Hold']
 const allowedTransitions = {
-  'New Candidate':['Screening','Rejected','Candidate Withdrew'], Screening:['Shortlisted','Rejected','Position On Hold'], Shortlisted:['Interview Scheduled','Rejected'],
+  'New Candidate':['Screening','Rejected','Candidate Withdrew'], Screening:['Shortlisted','Rejected','Position On Hold'], Shortlisted:['Interview Scheduled','Rejected','Position On Hold'],
+  'Position On Hold':['Shortlisted','Screening','Rejected'],
   'Interview Scheduled':['Interview In Progress','Interview Completed','Rejected','Candidate Withdrew'], 'Interview In Progress':['Interview Completed','Rejected'],
   'Interview Completed':['Selected','Rejected'], Selected:['Offer Draft','Rejected'], 'Offer Draft':['Pending Super Admin Approval'],
   'Pending Super Admin Approval':['Approved','Offer Rejected','Offer Draft'], Approved:['Offer Sent'], 'Offer Sent':['Offer Viewed','Offer Accepted','Offer Declined','Offer Expired'],

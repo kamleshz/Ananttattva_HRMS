@@ -102,11 +102,40 @@ router.put('/candidates/:id', authorize(...hrRoles), asyncHandler(async (req,res
   res.json({success:true,data:candidate})
 }))
 router.patch('/candidates/:id/status', authorize(...hrRoles), asyncHandler(async (req,res) => {
-  const {stage}=z.object({stage:z.string()}).parse(req.body), candidate=await Candidate.findById(req.params.id)
+  const input=z.object({stage:z.string(),screeningScore:z.coerce.number().optional(),screeningChecklist:z.record(z.string(),z.string()).optional(),screeningHrNote:optionalString}).parse(req.body)
+  const {stage}=input, candidate=await Candidate.findById(req.params.id)
   if(!candidate) throw new HttpError(404,'Candidate not found')
   if(['Selected','Offer Draft','Pending Super Admin Approval','Approved','Offer Sent','Offer Viewed','Offer Accepted','Onboarding Pending','Joined'].includes(stage)) throw new HttpError(403,'Use the secured workflow action for this stage')
-  validateCandidateTransition(candidate.currentStage,stage,req.user.role); const old=candidate.currentStage; candidate.currentStage=stage; await candidate.save()
+  validateCandidateTransition(candidate.currentStage,stage,req.user.role); const old=candidate.currentStage
+  if(input.screeningScore!=null||input.screeningChecklist||input.screeningHrNote!=null){
+    candidate.screening={ score:input.screeningScore??candidate.screening?.score, checklist:input.screeningChecklist??candidate.screening?.checklist, hrNote:input.screeningHrNote??candidate.screening?.hrNote, submittedBy:req.user._id, submittedAt:new Date() }
+  }
+  candidate.currentStage=stage; candidate.updatedBy=req.user._id; await candidate.save()
+  // HR screening hands the candidate to the HR Admin Manager: notify them so the
+  // shortlisted candidate gets reviewed. The manager's own decisions do not re-notify.
+  if(stage==='Shortlisted'&&old!=='Shortlisted'&&req.user.$locals?.isHrAdminManager!==true){
+    await notifyRoles(User,['hr_admin_manager'],{type:'Candidate shortlisted',title:'Shortlist review required',message:`${candidate.firstName} ${candidate.lastName} · ${candidate.position} is ready for your review`,candidate:candidate._id})
+  }
   await recordActivity(req,{action:'Candidate Stage Changed',candidate:candidate._id,oldValues:{stage:old},newValues:{stage},message:`Moved from ${old} to ${stage}`})
+  res.json({success:true,data:candidate})
+}))
+router.post('/candidates/:id/hr-review', asyncHandler(async (req,res) => {
+  const isManager=req.user.$locals?.isHrAdminManager===true||['super_admin','admin'].includes(req.user.role)
+  if(!isManager) throw new HttpError(403,'Only the HR Admin Manager can review shortlisted candidates')
+  const input=z.object({decision:z.enum(['Hold','Shortlist','Shortlist for Interview','Reject']),note:optionalString}).parse(req.body)
+  const candidate=await Candidate.findById(req.params.id)
+  if(!candidate) throw new HttpError(404,'Candidate not found')
+  if(candidate.currentStage!=='Shortlisted') throw new HttpError(409,'Shortlist review is only available while the candidate is Shortlisted')
+  candidate.hrManagerReview={ decision:input.decision, note:input.note, reviewedBy:req.user._id, reviewedAt:new Date() }
+  if(input.decision==='Hold') candidate.currentStage='Position On Hold'
+  else if(input.decision==='Reject'){
+    candidate.currentStage='Rejected'; candidate.status='Rejected'
+    candidate.rejection={ reason:'Other', noteText:input.note||'Rejected at HR Admin Manager shortlist review', rejectedBy:req.user._id, rejectedAt:new Date() }
+    await CandidateRejection.create({ candidate:candidate._id, fromStage:'Shortlisted', toStage:'Rejected', reason:'Other', noteText:input.note||'Rejected at HR Admin Manager shortlist review', rejectedBy:req.user._id })
+  }
+  // 'Shortlist' confirms the candidate; 'Shortlist for Interview' keeps them Shortlisted and unlocks scheduling.
+  candidate.updatedBy=req.user._id; await candidate.save()
+  await recordActivity(req,{action:'HR Manager Review',candidate:candidate._id,newValues:{decision:input.decision},message:`HR Admin Manager decision: ${input.decision}`})
   res.json({success:true,data:candidate})
 }))
 router.post('/candidates/:id/transition', authorize(...hrRoles), asyncHandler(async (req,res) => {

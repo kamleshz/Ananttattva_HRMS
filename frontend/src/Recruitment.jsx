@@ -2197,12 +2197,22 @@ function CandidateProfile({ user, onEditCandidate }) {
       return init;
     }),
     [hrNote, setHrNote] = useState(""),
+    [reviewNote, setReviewNote] = useState(""),
     [rejectOpen, setRejectOpen] = useState(false),
     [stageActionBusy, setStageActionBusy] = useState(false);
   const load = () => recruitmentApi.candidate(id).then(setData);
   useEffect(() => {
     recruitmentApi.candidate(id).then(setData);
   }, [id]);
+  // Restore whatever the HR team already saved so the screening score, checklist
+  // and note survive a page reload.
+  useEffect(() => {
+    const saved = data?.candidate?.screening;
+    if (saved?.checklist) setChecklistAnswers((prev) => ({ ...prev, ...saved.checklist }));
+    if (saved?.hrNote != null) setHrNote(saved.hrNote);
+    const review = data?.candidate?.hrManagerReview;
+    if (review?.note) setReviewNote((prev) => prev || review.note);
+  }, [data]);
   if (!data)
     return <div className="state-message">Loading candidate profile…</div>;
   const c = data.candidate;
@@ -2212,6 +2222,8 @@ function CandidateProfile({ user, onEditCandidate }) {
   const screeningScore = Math.max(0, Math.min(100, Math.round((yesCount / screeningChecklistItems.length) * 100)));
   const scoreClass = screeningScore >= 80 ? "score-green" : screeningScore >= 50 ? "score-amber" : "score-red";
   const inScreening = c.currentStage === "Screening" || c.currentStage === "New Candidate";
+  const canReviewShortlist = c.currentStage === "Shortlisted" && (user.isHrAdminManager || ["super_admin", "admin"].includes(user.role));
+  const reviewChip = { Hold: "hold", Shortlist: "shortlist", "Shortlist for Interview": "interview", Reject: "reject" }[c.hrManagerReview?.decision];
   async function moveToShortlisted() {
     setStageActionBusy(true); setMessage("");
     try {
@@ -2220,23 +2232,22 @@ function CandidateProfile({ user, onEditCandidate }) {
         screeningChecklist: checklistAnswers,
         screeningHrNote: hrNote,
       });
-      setMessage("Candidate moved to Shortlisted.");
+      setMessage("Candidate moved to Shortlisted. HR Admin Manager has been notified for review.");
       load();
     } catch (e) { setMessage(e.message || "Failed to update stage"); }
     finally { setStageActionBusy(false); }
   }
-  async function holdInScreening() {
+  async function submitReview(decision) {
     setStageActionBusy(true); setMessage("");
     try {
-      await recruitmentApi.changeStage(c._id, "Hold", {
-        holdReason: "Screening hold",
-        screeningScore,
-        screeningChecklist: checklistAnswers,
-        screeningHrNote: hrNote,
-      });
-      setMessage("Candidate placed on hold in Screening.");
+      await recruitmentApi.hrReview(c._id, decision, reviewNote);
+      setMessage(
+        decision === "Shortlist for Interview"
+          ? "Candidate shortlisted for interview — you can now schedule the interview."
+          : `Review saved: ${decision}.`,
+      );
       load();
-    } catch (e) { setMessage(e.message || "Failed to hold"); }
+    } catch (e) { setMessage(e.message || "Failed to save review"); }
     finally { setStageActionBusy(false); }
   }
   async function onboard() {
@@ -2296,16 +2307,15 @@ function CandidateProfile({ user, onEditCandidate }) {
               <Pencil size={15} /> Edit candidate
             </button>
           )}
-          {["New Candidate", "Screening", "Shortlisted"].includes(
-            c.currentStage,
-          ) && (
-            <button
-              className="primary-button"
-              onClick={() => setSchedule(true)}
-            >
-              <CalendarDays size={15} /> Schedule interview
-            </button>
-          )}
+          {c.currentStage === "Shortlisted" &&
+            c.hrManagerReview?.decision === "Shortlist for Interview" && (
+              <button
+                className="primary-button"
+                onClick={() => setSchedule(true)}
+              >
+                <CalendarDays size={15} /> Schedule interview
+              </button>
+            )}
           {c.currentStage === "Interview Completed" && (
             <button
               className="primary-button"
@@ -2403,7 +2413,93 @@ function CandidateProfile({ user, onEditCandidate }) {
           </section>
         </div>
         <aside>
-          <section className="screening-checklist-card" style={{position: inScreening ? "sticky" : "static", top: inScreening ? 24 : undefined, marginBottom: 16}}>
+          {c.currentStage === "Shortlisted" &&
+            (canReviewShortlist ? (
+              <section className="hr-review-card">
+                <div className="hr-review-head">
+                  <div>
+                    <span className="hr-review-eyebrow">Shortlist review</span>
+                    <strong>HR Admin Manager decision</strong>
+                  </div>
+                  {reviewChip && (
+                    <span className={`hr-review-chip chip-${reviewChip}`}>
+                      {c.hrManagerReview.decision}
+                    </span>
+                  )}
+                </div>
+
+                {(c.screening?.score != null || c.screening?.hrNote) && (
+                  <div className="hr-review-summary">
+                    {c.screening?.score != null && (
+                      <div className="review-score">
+                        <span>HR screening score</span>
+                        <strong>
+                          {c.screening.score}
+                          <small>/100</small>
+                        </strong>
+                      </div>
+                    )}
+                    {c.screening?.hrNote && (
+                      <div className="review-note-read">
+                        <span>HR note</span>
+                        <p>{c.screening.hrNote}</p>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <label className="hr-review-note-label">Review note</label>
+                <textarea
+                  rows={3}
+                  className="hr-review-textarea"
+                  placeholder="Add context for your decision (optional)…"
+                  value={reviewNote}
+                  onChange={(e) => setReviewNote(e.target.value)}
+                />
+
+                <div className="hr-review-actions">
+                  <button
+                    className="btn-review btn-review-hold"
+                    disabled={stageActionBusy}
+                    onClick={() => submitReview("Hold")}
+                  >
+                    <PauseCircle size={15} /> Hold
+                  </button>
+                  <button
+                    className="btn-review btn-review-shortlist"
+                    disabled={stageActionBusy}
+                    onClick={() => submitReview("Shortlist")}
+                  >
+                    <UserCheck size={15} /> Shortlist
+                  </button>
+                  <button
+                    className="btn-review btn-review-interview"
+                    disabled={stageActionBusy}
+                    onClick={() => submitReview("Shortlist for Interview")}
+                  >
+                    <CalendarDays size={15} /> Shortlist for Interview
+                  </button>
+                  <button
+                    className="btn-review btn-review-reject"
+                    disabled={stageActionBusy}
+                    onClick={() => submitReview("Reject")}
+                  >
+                    <XCircle size={15} /> Reject
+                  </button>
+                </div>
+                <p className="hr-review-hint">
+                  <ShieldCheck size={13} /> “Shortlist for Interview” unlocks interview scheduling for this candidate.
+                </p>
+              </section>
+            ) : (
+              <section className="recruitment-card review-waiting-card">
+                <h2>Shortlist review</h2>
+                <p className="review-waiting-text">
+                  <Clock3 size={15} /> Awaiting HR Admin Manager review — you can schedule an interview once they mark the candidate “Shortlist for Interview”.
+                </p>
+              </section>
+            ))}
+          <section className="screening-checklist-card" style={{display: c.currentStage === "Shortlisted" ? "none" : undefined, position: inScreening ? "sticky" : "static", top: inScreening ? 24 : undefined, marginBottom: 16}}>
             <div className="screening-score-wrap">
               <div className="screening-score-label">
                 <span>SCREENING SCORE</span>
@@ -2500,22 +2596,11 @@ function CandidateProfile({ user, onEditCandidate }) {
                       disabled={stageActionBusy}
                       onClick={moveToShortlisted}
                     >
-                      <UserCheck size={15} /> Move to Shortlisted
+                      <UserCheck size={15} /> {stageActionBusy ? "Moving…" : "Move to Shortlisted"}
                     </button>
-                    <button
-                      className="btn-hold-screening"
-                      disabled={stageActionBusy}
-                      onClick={holdInScreening}
-                    >
-                      <PauseCircle size={15} /> Hold in Screening
-                    </button>
-                    <button
-                      className="btn-reject-candidate"
-                      disabled={stageActionBusy}
-                      onClick={() => setRejectOpen(true)}
-                    >
-                      <XCircle size={15} /> Reject Candidate
-                    </button>
+                    <p className="screening-action-hint">
+                      <ShieldCheck size={13} /> Sending for shortlist review notifies the HR Admin Manager, who then decides Hold / Shortlist / Shortlist for Interview / Reject.
+                    </p>
                   </div>
                 </>
               )}
