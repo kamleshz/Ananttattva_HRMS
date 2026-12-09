@@ -2502,16 +2502,24 @@ function CandidateProfile({ user, onEditCandidate }) {
           <section className="screening-checklist-card" style={{display: c.currentStage === "Shortlisted" ? "none" : undefined, position: inScreening ? "sticky" : "static", top: inScreening ? 24 : undefined, marginBottom: 16}}>
             <div className="screening-score-wrap">
               <div className="screening-score-label">
-                <span>SCREENING SCORE</span>
-                <strong>Auto-calculated · {yesCount}/{screeningChecklistItems.length} Yes</strong>
+                <span>Screening score</span>
+                <strong>
+                  {yesCount} of {screeningChecklistItems.length} criteria met
+                </strong>
               </div>
               <div className={`screening-score-badge ${scoreClass}`}>
-                <span style={{fontSize: 26, fontWeight: 800, letterSpacing: -0.5}}>{screeningScore}</span>
-                <small style={{fontSize: 11, fontWeight: 600, opacity: 0.8}}>/ 100</small>
+                {screeningScore}
+                <small>/100</small>
               </div>
             </div>
+            <div className="screening-progress" aria-hidden="true">
+              <i
+                className={scoreClass}
+                style={{ width: `${screeningScore}%` }}
+              />
+            </div>
 
-            <div style={{padding:"0 18px 18px"}}>
+            <div>
               {!inScreening ? (
                 <div style={{
                   padding: 14, borderRadius: 10,
@@ -2564,20 +2572,20 @@ function CandidateProfile({ user, onEditCandidate }) {
                     ))}
                   </div>
 
-                  <div style={{marginTop: 18}}>
-                    <label style={{fontSize: 10.5, fontWeight: 700, letterSpacing: 0.6, color: "#64748b", textTransform: "uppercase", marginBottom: 6, display: "block"}}>
+                  <div style={{marginTop: 12}}>
+                    <label style={{fontSize: 10.5, fontWeight: 700, letterSpacing: 0.6, color: "#64748b", textTransform: "uppercase", marginBottom: 5, display: "block"}}>
                       HR Note
                     </label>
                     <textarea
-                      rows={3}
+                      rows={2}
                       placeholder="Observations, context, or internal remarks on screening…"
                       style={{
                         width: "100%",
-                        minHeight: 76,
-                        padding: "10px 12px",
+                        minHeight: 54,
+                        padding: "9px 12px",
                         border: "1.5px solid #e2e8f0",
                         borderRadius: 8,
-                        fontSize: 13,
+                        fontSize: 12.5,
                         color: "#0f172a",
                         resize: "vertical",
                         outline: "none",
@@ -2590,7 +2598,7 @@ function CandidateProfile({ user, onEditCandidate }) {
                     />
                   </div>
 
-                  <div className="screening-action-buttons" style={{marginTop: 20}}>
+                  <div className="screening-action-buttons" style={{marginTop: 14}}>
                     <button
                       className="btn-shortlist"
                       disabled={stageActionBusy}
@@ -2599,7 +2607,7 @@ function CandidateProfile({ user, onEditCandidate }) {
                       <UserCheck size={15} /> {stageActionBusy ? "Moving…" : "Move to Shortlisted"}
                     </button>
                     <p className="screening-action-hint">
-                      <ShieldCheck size={13} /> Sending for shortlist review notifies the HR Admin Manager, who then decides Hold / Shortlist / Shortlist for Interview / Reject.
+                      <ShieldCheck size={13} /> Notifies the HR Admin Manager, who then reviews and decides the next step.
                     </p>
                   </div>
                 </>
